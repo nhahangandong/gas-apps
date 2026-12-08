@@ -7,6 +7,7 @@ const state = {
   items: [],
   vendors: [],
   departments: [],
+  costGroups: [],
   loading: true,
   statusText: "Đang tải dữ liệu ngày...",
   errorMsg: "",
@@ -15,6 +16,7 @@ const state = {
   supplierKeyword: "",
   filtersCollapsed: false,
   deptFilter: "ALL",
+  costGroupFilter: "ALL",
   categoryFilter: "ALL",
   quickFilter: "ALL",
   searchQuery: "",
@@ -30,6 +32,7 @@ const el = {
   refreshBtn: document.getElementById("refreshBtn"),
   toggleFiltersBtn: document.getElementById("toggleFiltersBtn"),
   filtersPanel: document.getElementById("filtersPanel"),
+  costGroupRow: document.getElementById("costGroupRow"),
   statusPills: document.getElementById("statusPills"),
   quickFilterRow: document.getElementById("quickFilterRow"),
   tabOrder: document.getElementById("tabOrder"),
@@ -40,6 +43,7 @@ const el = {
   staffNameInput: document.getElementById("staffNameInput"),
   clearStaffBtn: document.getElementById("clearStaffBtn"),
   deptSelect: document.getElementById("deptSelect"),
+  costGroupSelect: document.getElementById("costGroupSelect"),
   categorySelect: document.getElementById("categorySelect"),
   supplierRow: document.getElementById("supplierRow"),
   vendorComboWrap: document.getElementById("vendorComboWrap"),
@@ -109,6 +113,16 @@ function foldVietnamese(str) {
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim();
+}
+
+function normalizeDeptKey(rawDept) {
+  const s = String(rawDept ?? "").trim().toUpperCase();
+  if (!s) return "";
+  if (s === "BE" || s === "BẾP" || s === "BEP" || s === "BỘ PHẬN BẾP") return "BE";
+  if (s === "BA" || s === "BÀN" || s === "BAN" || s === "BỘ PHẬN BÀN") return "BA";
+  if (s === "QL" || s === "QUẢN LÝ" || s === "QUAN LY" || s === "BỘ PHẬN QUẢN LÝ") return "QL";
+  if (s === "ALL" || s === "TẤT CẢ" || s === "TAT CA") return "ALL";
+  return s;
 }
 
 function roundQty(num) {
@@ -335,18 +349,113 @@ function isItemDone(item, mode) {
   return roundQty(item.orderedBaseQty) > 0 || roundQty(item.receivedBaseQty) > 0;
 }
 
-function getDeptItems() {
-  if (state.deptFilter === "ALL") return state.items;
-  return state.items.filter(
-    (i) => String(i.department || "").toLowerCase() === state.deptFilter.toLowerCase()
-  );
+function getItemDeptKey(item) {
+  return normalizeDeptKey(item.deptCode || item.department || "");
 }
 
+function getItemCategoryName(item) {
+  return String(item.itemGroup || item.category || "").trim();
+}
+
+function getCostGroupOptionsForItem(item) {
+  const itemDeptKey = getItemDeptKey(item);
+  const activeDeptKey = state.deptFilter === "ALL" ? "" : normalizeDeptKey(state.deptFilter);
+  const filterDeptKey = itemDeptKey || activeDeptKey;
+
+  const list = Array.isArray(state.costGroups) ? state.costGroups : [];
+  const filtered = filterDeptKey
+    ? list.filter((cg) => {
+        const cgDeptKey = normalizeDeptKey(cg.deptCode || cg.department || "");
+        return !cgDeptKey || cgDeptKey === filterDeptKey;
+      })
+    : list;
+
+  const source = filtered.length > 0 ? filtered : list;
+  const seen = new Set();
+  const options = [];
+
+  for (const cg of source) {
+    if (!cg || typeof cg !== "object") continue;
+    const code = String(cg.code || "").trim().toUpperCase();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    const name = String(cg.name || "").trim() || code;
+    options.push({ code, name });
+  }
+
+  return options.sort((a, b) => String(a.name).localeCompare(String(b.name), "vi"));
+}
+
+function findCostGroupByCode(code) {
+  const cleanCode = String(code || "").trim().toUpperCase();
+  if (!cleanCode) return null;
+  const list = Array.isArray(state.costGroups) ? state.costGroups : [];
+  const found = list.find(
+    (cg) => cg && String(cg.code || "").trim().toUpperCase() === cleanCode
+  );
+  if (found) {
+    return {
+      code: cleanCode,
+      name: String(found.name || "").trim() || cleanCode
+    };
+  }
+  return { code: cleanCode, name: cleanCode };
+}
+
+function resolveItemCostGroup(item, draft) {
+  const cardCode = String((draft && draft.costGroupCode) || "").trim().toUpperCase();
+  if (cardCode) {
+    return findCostGroupByCode(cardCode);
+  }
+
+  const headerCode =
+    state.costGroupFilter && state.costGroupFilter !== "ALL"
+      ? String(state.costGroupFilter).trim().toUpperCase()
+      : "";
+  if (headerCode) {
+    return findCostGroupByCode(headerCode);
+  }
+
+  const itemCode = String(item.costGroupCode || "").trim().toUpperCase();
+  if (itemCode) {
+    return findCostGroupByCode(itemCode);
+  }
+
+  return { code: "", name: "" };
+}
+
+function resolveOverrideDepartment(item) {
+  if (state.deptFilter && state.deptFilter !== "ALL") {
+    const deptName = String(state.deptFilter).trim();
+    const deptCode = normalizeDeptKey(deptName);
+    return { department: deptName, deptCode };
+  }
+  const deptName = String(item.department || "").trim();
+  const deptCode = normalizeDeptKey(item.deptCode || deptName);
+  return { department: deptName, deptCode };
+}
+
+function getDeptItems() {
+  if (state.deptFilter === "ALL") return state.items;
+  const targetDeptKey = normalizeDeptKey(state.deptFilter);
+  return state.items.filter((i) => {
+    const itemKey = getItemDeptKey(i);
+    if (itemKey && targetDeptKey) return itemKey === targetDeptKey;
+    return (
+      String(i.department ?? "").trim().toLowerCase() ===
+      String(state.deptFilter).trim().toLowerCase()
+    );
+  });
+}
+
+// Lọc mặt hàng theo Nhóm hàng (Nhom_Hang / category), không lọc theo Nhóm chi phí để cho phép ghi đè Nhom_Chi_Phi khi gửi phiếu
 function getScopeItems() {
   const kw = state.searchQuery.trim().toLowerCase();
 
   return getDeptItems().filter((item) => {
-    const matchCat = state.categoryFilter === "ALL" || item.category === state.categoryFilter;
+    const itemCat = getItemCategoryName(item);
+    const matchCat = state.categoryFilter === "ALL" || itemCat === state.categoryFilter;
+
     const matchKw =
       !kw ||
       String(item.name || "").toLowerCase().includes(kw) ||
@@ -414,7 +523,9 @@ function getBaseSummaryItems() {
         !kw ||
         String(item.name || "").toLowerCase().includes(kw) ||
         String(item.code || "").toLowerCase().includes(kw);
-      const matchCat = state.categoryFilter === "ALL" || item.category === state.categoryFilter;
+
+      const itemCat = getItemCategoryName(item);
+      const matchCat = state.categoryFilter === "ALL" || itemCat === state.categoryFilter;
 
       return matchKw && matchCat;
     })
@@ -469,10 +580,19 @@ function getPendingEntries() {
     const unitPrice = state.activeMode === "RECEIVE" ? parseValidPrice(draft.unitPrice) : 0;
     const lineTotal = state.activeMode === "RECEIVE" ? roundQty(qty * unitPrice) : 0;
 
+    const deptOverride = resolveOverrideDepartment(item);
+    const costResolved = resolveItemCostGroup(item, draft);
+    const itemGroup = getItemCategoryName(item);
+
     entries.push({
       code: item.code,
       name: item.name,
-      department: item.department || (state.deptFilter !== "ALL" ? state.deptFilter : ""),
+      department: deptOverride.department,
+      deptCode: deptOverride.deptCode,
+      costGroupCode: costResolved.code,
+      costGroupName: costResolved.name,
+      itemGroup,
+      category: itemGroup,
       baseUnit: item.baseUnit || "",
       unitLabel: activeUnit.label || item.baseUnit || "",
       qty,
@@ -504,7 +624,13 @@ function openDraftsPreviewModal() {
     const convPart =
       e.factor !== 1 && e.baseUnit ? ` → ${formatQty(e.convertedQty)} ${e.baseUnit}` : "";
     const totalPart = e.lineTotal > 0 ? ` | TT: ${formatQty(e.lineTotal)}` : "";
-    return `${idx + 1}. ${e.name} (${e.code}): ${unitPart}${convPart}${totalPart}`;
+    const cpLabel = e.costGroupCode
+      ? (e.costGroupName && e.costGroupName !== e.costGroupCode
+          ? `${e.costGroupName} (${e.costGroupCode})`
+          : e.costGroupCode)
+      : "";
+    const metaPart = [e.deptCode || e.department, cpLabel].filter(Boolean).join(" / ");
+    return `${idx + 1}. ${e.name} (${e.code}): ${unitPart}${convPart}${totalPart}${metaPart ? ` [${metaPart}]` : ""}`;
   });
 
   showModal(
@@ -602,6 +728,10 @@ function renderHeaderControls() {
   el.tabSummary.classList.toggle("is-active", isSummary);
   el.tabSummary.setAttribute("aria-selected", String(isSummary));
 
+  if (el.costGroupRow) {
+    el.costGroupRow.classList.toggle("hidden", isSummary);
+  }
+
   el.supplierRow.classList.toggle("hidden", !isReceive);
   if (!isReceive) {
     closeVendorPicker();
@@ -611,25 +741,94 @@ function renderHeaderControls() {
   el.viewEntries.classList.toggle("hidden", isSummary);
   el.viewSummary.classList.toggle("hidden", !isSummary);
 
-  const depts = new Set(state.departments);
-  state.items.forEach((i) => {
-    if (i.department) depts.add(i.department);
+  const deptOptionMap = new Map();
+  (Array.isArray(state.departments) ? state.departments : []).forEach((d) => {
+    if (d && typeof d === "object") {
+      const code = normalizeDeptKey(d.code || d.name || "");
+      const name = String(d.name || d.code || "").trim();
+      if (code && name && !deptOptionMap.has(name)) {
+        deptOptionMap.set(name, name);
+      }
+    } else {
+      const name = String(d ?? "").trim();
+      if (name && name !== "[object Object]" && !deptOptionMap.has(name)) {
+        deptOptionMap.set(name, name);
+      }
+    }
   });
+  state.items.forEach((i) => {
+    const d = String(i.department ?? "").trim();
+    if (d && !deptOptionMap.has(d)) {
+      deptOptionMap.set(d, d);
+    }
+  });
+
+  const deptList = Array.from(deptOptionMap.values()).sort((a, b) =>
+    String(a).localeCompare(String(b), "vi")
+  );
+  if (state.deptFilter !== "ALL" && !deptOptionMap.has(state.deptFilter)) {
+    state.deptFilter = "ALL";
+  }
   el.deptSelect.innerHTML =
     `<option value="ALL">Tất cả bộ phận</option>` +
-    Array.from(depts)
-      .sort((a, b) => a.localeCompare(b, "vi"))
+    deptList
       .map(
         (d) =>
           `<option value="${escapeHtml(d)}"${d === state.deptFilter ? " selected" : ""}>${escapeHtml(d)}</option>`
       )
       .join("");
 
+  if (el.costGroupSelect) {
+    const activeDeptKey = state.deptFilter === "ALL" ? "" : normalizeDeptKey(state.deptFilter);
+    const costGroupMap = new Map();
+
+    (Array.isArray(state.costGroups) ? state.costGroups : []).forEach((cg) => {
+      if (!cg || typeof cg !== "object") return;
+      const cgDeptKey = normalizeDeptKey(cg.deptCode || cg.department || "");
+      if (activeDeptKey && cgDeptKey && cgDeptKey !== activeDeptKey) return;
+      const code = String(cg.code || "").trim().toUpperCase();
+      if (!code) return;
+      const name = String(cg.name || "").trim() || code;
+      if (!costGroupMap.has(code)) {
+        costGroupMap.set(code, { code, name });
+      }
+    });
+
+    const sortedCostGroups = Array.from(costGroupMap.values()).sort((a, b) =>
+      String(a.name).localeCompare(String(b.name), "vi")
+    );
+    const currentFilterCode = String(state.costGroupFilter || "ALL").trim().toUpperCase();
+    if (
+      currentFilterCode !== "ALL" &&
+      !sortedCostGroups.some((c) => c.code === currentFilterCode)
+    ) {
+      state.costGroupFilter = "ALL";
+    }
+
+    el.costGroupSelect.innerHTML =
+      `<option value="ALL">Nhóm chi phí mặc định (Tất cả)</option>` +
+      sortedCostGroups
+        .map(
+          (cg) =>
+            `<option value="${escapeHtml(cg.code)}"${
+              cg.code === state.costGroupFilter ? " selected" : ""
+            }>${escapeHtml(cg.name)}</option>`
+        )
+        .join("");
+  }
+
   const cats = Array.from(
-    new Set(getDeptItems().map((i) => String(i.category || "").trim()).filter(Boolean))
-  ).sort((a, b) => a.localeCompare(b, "vi"));
+    new Set(
+      getDeptItems()
+        .map((i) => getItemCategoryName(i))
+        .filter(Boolean)
+    )
+  ).sort((a, b) => String(a).localeCompare(String(b), "vi"));
+  if (state.categoryFilter !== "ALL" && !cats.includes(state.categoryFilter)) {
+    state.categoryFilter = "ALL";
+  }
   el.categorySelect.innerHTML =
-    `<option value="ALL">Tất cả nhóm</option>` +
+    `<option value="ALL">Tất cả nhóm hàng</option>` +
     cats
       .map(
         (c) =>
@@ -642,6 +841,32 @@ function renderHeaderControls() {
   }
 
   updateStatusCountersAndFooter();
+}
+
+function renderCardCostGroupSelect(item, draft) {
+  const options = getCostGroupOptionsForItem(item);
+  if (options.length === 0) return "";
+
+  const selectedCode = String((draft && draft.costGroupCode) || "").trim().toUpperCase();
+  const headerCode =
+    state.costGroupFilter && state.costGroupFilter !== "ALL"
+      ? String(state.costGroupFilter).trim().toUpperCase()
+      : "";
+  const defaultCode = headerCode || String(item.costGroupCode || "").trim().toUpperCase();
+  const defaultLabel = defaultCode ? findCostGroupByCode(defaultCode).name : "Chưa chọn";
+
+  const optionHtml =
+    `<option value="">Mặc định: ${escapeHtml(defaultLabel)}</option>` +
+    options
+      .map(
+        (opt) =>
+          `<option value="${escapeHtml(opt.code)}"${
+            opt.code === selectedCode ? " selected" : ""
+          }>${escapeHtml(opt.name)}</option>`
+      )
+      .join("");
+
+  return `<select class="card-cost-select" data-action="card-cost" data-code="${escapeHtml(item.code)}" aria-label="Nhóm chi phí cho ${escapeHtml(item.name)}">${optionHtml}</select>`;
 }
 
 function renderEntriesView() {
@@ -678,7 +903,8 @@ function renderEntriesView() {
       const draft = state.drafts[draftKey] || {
         qty: "",
         unitIndex: getDefaultUnitIndex(item, state.activeMode),
-        unitPrice: getDefaultPriceText(item)
+        unitPrice: getDefaultPriceText(item),
+        costGroupCode: ""
       };
       const activeUnit = units[draft.unitIndex] || units[0];
       const validQty = parseValidQty(draft.qty);
@@ -755,20 +981,25 @@ function renderEntriesView() {
           ? `<div class="convert-hint" data-total-code="${escapeHtml(item.code)}">Thành tiền: ${escapeHtml(formatQty(lineTotal))}</div>`
           : `<div class="convert-hint hidden" data-total-code="${escapeHtml(item.code)}"></div>`;
 
+      const cardCostSelect = renderCardCostGroupSelect(item, draft);
+
       return `
         <article class="item-card${hasDraft ? " drafted" : ""}" data-card-code="${escapeHtml(item.code)}">
           <div class="item-main">
             <div class="item-meta">
               <div class="badges">
                 <span class="code-badge">${escapeHtml(item.code)}</span>
-                <span class="cat-text">${escapeHtml(item.category)}</span>
+                <span class="cat-text">${escapeHtml(getItemCategoryName(item))}</span>
                 ${statusBadge}
                 ${orderedBadge}
                 ${pendingBadge}
                 ${receivedBadge}
               </div>
               <div class="item-name">${escapeHtml(item.name)}</div>
-              <div class="item-sub">${escapeHtml(item.department || "Chưa phân bộ phận")}</div>
+              <div class="item-sub-row">
+                <span class="item-sub">${escapeHtml(item.department || "Chưa phân bộ phận")}</span>
+                ${cardCostSelect}
+              </div>
             </div>
             <div class="qty-box">
               <input
@@ -861,7 +1092,7 @@ function renderSummaryView() {
         <div class="item-card history-row">
           <div class="badges">
             <span class="code-badge">${escapeHtml(item.code)}</span>
-            <span class="cat-text">${escapeHtml(item.category)}</span>
+            <span class="cat-text">${escapeHtml(getItemCategoryName(item))}</span>
             ${statusBadge}
           </div>
           <div class="item-name">${escapeHtml(item.name)}</div>
@@ -902,7 +1133,8 @@ function syncCardLiveState(code) {
   const draft = state.drafts[getDraftKey(code, state.activeMode)] || {
     qty: "",
     unitIndex: getDefaultUnitIndex(item, state.activeMode),
-    unitPrice: getDefaultPriceText(item)
+    unitPrice: getDefaultPriceText(item),
+    costGroupCode: ""
   };
   const activeUnit = units[draft.unitIndex] || units[0];
   const validQty = parseValidQty(draft.qty);
@@ -943,10 +1175,13 @@ async function loadData(forceRefresh = false) {
       state.errorMsg = (res && res.error) || "Dữ liệu trả về không hợp lệ.";
       state.items = [];
       state.vendors = [];
+      state.departments = [];
+      state.costGroups = [];
     } else {
       state.date = res.date || state.date;
       state.items = Array.isArray(res.items) ? res.items : [];
       state.departments = Array.isArray(res.departments) ? res.departments : [];
+      state.costGroups = Array.isArray(res.costGroups) ? res.costGroups : [];
       const rawVendors = Array.isArray(res.vendors) ? res.vendors : [];
       state.vendors = rawVendors.map((v, idx) => ({
         code: String(v.code || "").trim(),
@@ -1007,6 +1242,11 @@ async function handleSubmit() {
   state.submitting = true;
   updateStatusCountersAndFooter();
 
+  const overrideCostGroup =
+    state.costGroupFilter && state.costGroupFilter !== "ALL"
+      ? String(state.costGroupFilter).trim().toUpperCase()
+      : "";
+
   const payload = {
     date: state.date,
     mode: state.activeMode.toLowerCase(),
@@ -1014,6 +1254,7 @@ async function handleSubmit() {
     supplierCode: selectedVendor ? selectedVendor.code : "",
     supplierName: selectedVendor ? selectedVendor.name : "",
     departmentScope: state.deptFilter !== "ALL" ? state.deptFilter : "",
+    costGroupCode: overrideCostGroup,
     orderDate: state.date,
     entries: pending
   };
@@ -1146,9 +1387,17 @@ function bindEvents() {
 
   el.deptSelect.addEventListener("change", () => {
     state.deptFilter = el.deptSelect.value;
+    state.costGroupFilter = "ALL";
     state.categoryFilter = "ALL";
     render();
   });
+
+  if (el.costGroupSelect) {
+    el.costGroupSelect.addEventListener("change", () => {
+      state.costGroupFilter = el.costGroupSelect.value;
+      render();
+    });
+  }
 
   el.categorySelect.addEventListener("change", () => {
     state.categoryFilter = el.categorySelect.value;
@@ -1275,7 +1524,8 @@ function bindEvents() {
       ...cur,
       qty: formatQty(pendingBase),
       unitIndex,
-      unitPrice: cur.unitPrice ?? getDefaultPriceText(item)
+      unitPrice: cur.unitPrice ?? getDefaultPriceText(item),
+      costGroupCode: cur.costGroupCode ?? ""
     };
 
     renderEntriesView();
@@ -1295,7 +1545,8 @@ function bindEvents() {
     const cur = state.drafts[key] || {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
-      unitPrice: item ? getDefaultPriceText(item) : ""
+      unitPrice: item ? getDefaultPriceText(item) : "",
+      costGroupCode: ""
     };
 
     if (action === "qty") {
@@ -1315,7 +1566,8 @@ function bindEvents() {
 
   el.listContainer.addEventListener("change", (e) => {
     const target = e.target;
-    if (!target || target.getAttribute("data-action") !== "unit") return;
+    if (!target) return;
+    const action = target.getAttribute("data-action");
     const code = target.getAttribute("data-code");
     if (!code) return;
 
@@ -1324,11 +1576,18 @@ function bindEvents() {
     const cur = state.drafts[key] || {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
-      unitPrice: item ? getDefaultPriceText(item) : ""
+      unitPrice: item ? getDefaultPriceText(item) : "",
+      costGroupCode: ""
     };
-    state.drafts[key] = { ...cur, unitIndex: parseInt(target.value, 10) || 0 };
-    syncCardLiveState(code);
-    updateStatusCountersAndFooter();
+
+    if (action === "unit") {
+      state.drafts[key] = { ...cur, unitIndex: parseInt(target.value, 10) || 0 };
+      syncCardLiveState(code);
+      updateStatusCountersAndFooter();
+    } else if (action === "card-cost") {
+      state.drafts[key] = { ...cur, costGroupCode: String(target.value || "").trim().toUpperCase() };
+      updateStatusCountersAndFooter();
+    }
   });
 
   if (el.previewDraftsBtn) {

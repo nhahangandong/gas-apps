@@ -1,0 +1,266 @@
+const MOCK_STORAGE_KEY = "nh_local_mock_tx_v1";
+
+const DEFAULT_MOCK_DATA = {
+  departments: ["BẾP", "BÀN"],
+  vendors: [
+    {
+      code: "HUYỀN RAU",
+      name: "VŨ THỊ HUYỀN",
+      group: "RAU CỦ QUẢ",
+      department: "BẾP",
+      active: true,
+      sortOrder: 1,
+      note: "Cty có hóa đơn",
+      taxOrId: "",
+      address: "",
+      phone: ""
+    },
+    {
+      code: "XANH ĐỨC",
+      name: "TRẦN THỊ XANH",
+      group: "THỊT HEO",
+      department: "BẾP",
+      active: true,
+      sortOrder: 2,
+      note: "Hộ kinh doanh",
+      taxOrId: "",
+      address: "",
+      phone: ""
+    }
+  ],
+  items: [
+    {
+      code: "HH-B-001",
+      name: "Thịt ba chỉ heo",
+      category: "Thịt tươi",
+      department: "BẾP",
+      baseUnit: "Kg",
+      units: [
+        { label: "Kg", factor: 1, isBase: true, isDefault: false },
+        { label: "Khay (5Kg)", factor: 5, isBase: false, isDefault: true }
+      ],
+      orderedBaseQty: 12,
+      receivedBaseQty: 0
+    },
+    {
+      code: "HH-B-002",
+      name: "Hành tây tím",
+      category: "Rau củ",
+      department: "BẾP",
+      baseUnit: "Kg",
+      units: [{ label: "Kg", factor: 1, isBase: true, isDefault: false }],
+      orderedBaseQty: 0,
+      receivedBaseQty: 0
+    },
+    {
+      code: "HH-B-003",
+      name: "Dầu ăn tinh luyện",
+      category: "Gia vị",
+      department: "BẾP",
+      baseUnit: "Lít",
+      units: [
+        { label: "Lít", factor: 1, isBase: true, isDefault: false },
+        { label: "Can (18L)", factor: 18, isBase: false, isDefault: true }
+      ],
+      orderedBaseQty: 0,
+      receivedBaseQty: 0
+    },
+    {
+      code: "HH-S-001",
+      name: "Bia tươi keg 30L",
+      category: "Đồ uống",
+      department: "BÀN",
+      baseUnit: "Lít",
+      units: [
+        { label: "Lít", factor: 1, isBase: true, isDefault: false },
+        { label: "Keg (30L)", factor: 30, isBase: false, isDefault: true }
+      ],
+      orderedBaseQty: 0,
+      receivedBaseQty: 0
+    },
+    {
+      code: "HH-S-002",
+      name: "Nước suối chai 500ml",
+      category: "Đồ uống",
+      department: "BÀN",
+      baseUnit: "Chai",
+      units: [
+        { label: "Chai", factor: 1, isBase: true, isDefault: false },
+        { label: "Thùng (24 chai)", factor: 24, isBase: false, isDefault: true }
+      ],
+      orderedBaseQty: 0,
+      receivedBaseQty: 0
+    }
+  ]
+};
+
+function loadMockTxStore() {
+  try {
+    const raw = sessionStorage.getItem(MOCK_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (_e) {
+    return {};
+  }
+}
+
+function saveMockTxStore(store) {
+  try {
+    sessionStorage.setItem(MOCK_STORAGE_KEY, JSON.stringify(store));
+  } catch (_e) {}
+}
+
+function round4(num) {
+  const n = Number(num);
+  return isFinite(n) ? Math.round(n * 10000) / 10000 : 0;
+}
+
+function mockGetDailyOrderReceiveData(targetDate, _forceRefresh) {
+  const dateStr = String(targetDate || "").slice(0, 10);
+  const store = loadMockTxStore();
+  const dayLogs = Array.isArray(store[dateStr]) ? store[dateStr] : [];
+
+  const addedByCode = {};
+  for (const row of dayLogs) {
+    const code = row.code;
+    if (!code) continue;
+    if (!addedByCode[code]) {
+      addedByCode[code] = { orderedBaseQty: 0, receivedBaseQty: 0 };
+    }
+    if (row.mode === "receive") {
+      addedByCode[code].receivedBaseQty = round4(
+        addedByCode[code].receivedBaseQty + round4(row.convertedQty)
+      );
+    } else {
+      addedByCode[code].orderedBaseQty = round4(
+        addedByCode[code].orderedBaseQty + round4(row.convertedQty)
+      );
+    }
+  }
+
+  const items = DEFAULT_MOCK_DATA.items.map((item) => {
+    const extra = addedByCode[item.code] || { orderedBaseQty: 0, receivedBaseQty: 0 };
+    return {
+      ...item,
+      orderedBaseQty: round4(item.orderedBaseQty + extra.orderedBaseQty),
+      receivedBaseQty: round4(item.receivedBaseQty + extra.receivedBaseQty)
+    };
+  });
+
+  const activeVendors = DEFAULT_MOCK_DATA.vendors
+    .filter((v) => v.active !== false && String(v.name || "").trim())
+    .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999))
+    .map(({ active, sortOrder, ...rest }) => rest);
+
+  const suppliers = Array.from(new Set(activeVendors.map((v) => v.name)));
+
+  return {
+    ok: true,
+    date: dateStr,
+    departments: [...DEFAULT_MOCK_DATA.departments],
+    items,
+    vendors: activeVendors,
+    suppliers
+  };
+}
+
+function mockSubmitOrderReceiveBatch(payload) {
+  if (!payload || typeof payload !== "object") {
+    return { success: false, message: "Payload mock không hợp lệ." };
+  }
+
+  const dateStr = String(payload.date || "").slice(0, 10);
+  const entries = Array.isArray(payload.entries) ? payload.entries : [];
+  if (entries.length === 0) {
+    return { success: false, message: "Không có mặt hàng nào để lưu." };
+  }
+
+  const store = loadMockTxStore();
+  if (!Array.isArray(store[dateStr])) {
+    store[dateStr] = [];
+  }
+
+  const nowIso = new Date().toISOString();
+  const supplierName =
+    payload.mode === "receive" ? String(payload.supplierName || "").trim() : "";
+
+  for (const entry of entries) {
+    store[dateStr].push({
+      timestamp: nowIso,
+      date: dateStr,
+      mode: entry.mode || payload.mode,
+      code: entry.code,
+      name: entry.name,
+      department: entry.department || payload.departmentScope || "",
+      staffName: String(payload.staffName || "").trim(),
+      supplierName,
+      qty: entry.qty,
+      unitLabel: entry.unitLabel,
+      factor: entry.factor,
+      convertedQty: entry.convertedQty
+    });
+  }
+
+  saveMockTxStore(store);
+
+  return {
+    success: true,
+    date: dateStr,
+    savedCount: entries.length,
+    supplierName
+  };
+}
+
+function invokeGas(fnName, args = []) {
+  return new Promise((resolve, reject) => {
+    const hasGasRun =
+      typeof window !== "undefined" &&
+      window.google &&
+      window.google.script &&
+      window.google.script.run;
+
+    if (!hasGasRun) {
+      setTimeout(() => {
+        try {
+          if (fnName === "getDailyOrderReceiveData") {
+            resolve(mockGetDailyOrderReceiveData(args[0], args[1]));
+          } else if (fnName === "submitOrderReceiveBatch") {
+            resolve(mockSubmitOrderReceiveBatch(args[0]));
+          } else {
+            resolve({ ok: true });
+          }
+        } catch (err) {
+          reject(err);
+        }
+      }, 180);
+      return;
+    }
+
+    try {
+      window.google.script.run
+        .withSuccessHandler((res) => resolve(res))
+        .withFailureHandler((err) =>
+          reject(new Error(err && err.message ? err.message : String(err)))
+        )[fnName](...args);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+export async function callGas(fnName, args = [], retries = 2, delayMs = 1200, onRetry = null) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await invokeGas(fnName, args);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        if (typeof onRetry === "function") {
+          onRetry(attempt + 1);
+        }
+        await new Promise((r) => setTimeout(r, delayMs * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Kiểm Kê Kho</title>
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="container">
+        <div class="top-bar">
+          <div class="brand-group">
+            <select
+              id="periodSelect"
+              class="period-select"
+              aria-label="Chọn kỳ kiểm kê"
+            ></select>
+            <button id="toggleNewPeriodBtn" type="button" class="mini-btn">
+              + Kỳ
+            </button>
+          </div>
+
+          <div class="action-group">
+            <button
+              id="refreshBtn"
+              type="button"
+              class="mini-btn"
+              title="Làm mới dữ liệu"
+            >
+              ↻ Làm mới
+            </button>
+            <button id="toggleFiltersBtn" type="button" class="mini-btn">
+              ▲ Thu gọn
+            </button>
+          </div>
+        </div>
+
+        <div id="newPeriodBox" class="new-period-box hidden">
+          <span>Kỳ mới:</span>
+          <input
+            id="newPeriodInput"
+            type="text"
+            maxlength="7"
+            placeholder="2026-12 hoặc 12/2026"
+          />
+          <button id="applyNewPeriodBtn" type="button" class="apply-btn">
+            Áp dụng
+          </button>
+        </div>
+
+        <div class="nav-tabs" role="tablist">
+          <button
+            id="tabCount"
+            type="button"
+            class="nav-tab is-active"
+            role="tab"
+            aria-selected="true"
+          >
+            Phiếu Kiểm Kê
+          </button>
+          <button
+            id="tabHistory"
+            type="button"
+            class="nav-tab"
+            role="tab"
+            aria-selected="false"
+          >
+            Tổng Hợp Kỳ
+          </button>
+        </div>
+
+        <div class="search-wrap quick-search-bar">
+          <input
+            id="searchInput"
+            type="text"
+            class="control-input"
+            placeholder="Tìm tên hoặc mã mặt hàng..."
+            autocomplete="off"
+          />
+          <button
+            id="clearSearchBtn"
+            type="button"
+            class="clear-search-btn hidden"
+            aria-label="Xóa tìm kiếm"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div id="filtersPanel" class="filters-panel">
+          <div class="filters-grid">
+            <div class="input-wrap">
+              <input
+                id="staffNameInput"
+                type="text"
+                class="control-input has-clear"
+                placeholder="Tên người kiểm *"
+                autocomplete="name"
+              />
+              <button
+                id="clearStaffBtn"
+                type="button"
+                class="clear-search-btn hidden"
+                aria-label="Xóa tên người kiểm"
+              >
+                ✕
+              </button>
+            </div>
+            <select
+              id="deptSelect"
+              class="control-select"
+              aria-label="Lọc bộ phận"
+            >
+              <option value="ALL">Tất cả bộ phận</option>
+            </select>
+          </div>
+
+          <div class="filters-single">
+            <select
+              id="categorySelect"
+              class="control-select"
+              aria-label="Lọc nhóm chi phí"
+            >
+              <option value="ALL">Tất cả nhóm</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="statusPills" class="status-pills">
+          <button type="button" data-status="ALL" class="pill-btn is-active">
+            Tất cả (0)
+          </button>
+          <button type="button" data-status="UNCOUNTED" class="pill-btn">
+            Chưa đếm (0)
+          </button>
+          <button type="button" data-status="COUNTED" class="pill-btn">
+            Đã đếm (0)
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-area">
+      <section id="viewCount" class="view-section">
+        <div id="listContainer"></div>
+      </section>
+
+      <section id="viewHistory" class="view-section hidden">
+        <div class="summary-grid">
+          <div class="stat-card">
+            <div class="stat-label">Kỳ đang xem</div>
+            <div class="stat-value" id="statPeriod">-</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Đã kiểm kê</div>
+            <div class="stat-value" id="statCounted">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Chưa kiểm kê</div>
+            <div class="stat-value" id="statUncounted">0</div>
+          </div>
+        </div>
+        <div id="historyContainer" class="history-list"></div>
+      </section>
+    </main>
+
+    <footer id="appFooter" class="app-footer">
+      <div class="footer-inner">
+        <div class="draft-info">
+          <button
+            id="previewDraftsBtn"
+            type="button"
+            class="draft-summary-btn"
+            aria-label="Xem danh sách món nháp kiểm kê"
+          >
+            Đang nhập: <strong id="draftCountText">0</strong> món
+          </button>
+          <button
+            id="clearDraftsBtn"
+            type="button"
+            class="clear-draft-btn hidden"
+          >
+            Xóa nháp
+          </button>
+        </div>
+        <button id="submitBtn" type="button" class="submit-btn" disabled>
+          Gửi Phiếu Kiểm Kê
+        </button>
+      </div>
+    </footer>
+
+    <div
+      id="modalBackdrop"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div class="modal-card">
+        <div id="modalTitle" class="modal-title"></div>
+        <div id="modalBody" class="modal-body"></div>
+        <div id="modalDetail" class="modal-detail hidden"></div>
+        <button id="modalOkBtn" type="button" class="modal-ok">Đã hiểu</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

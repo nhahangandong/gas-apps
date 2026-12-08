@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <title>Báo Hàng &amp; Nhận Hàng</title>
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="container">
+        <div class="top-bar">
+          <div class="brand-group">
+            <input
+              id="dateSelect"
+              type="date"
+              class="date-input"
+              aria-label="Chọn ngày"
+            />
+            <button id="todayBtn" type="button" class="mini-btn">
+              Hôm nay
+            </button>
+            <button id="tomorrowBtn" type="button" class="mini-btn">
+              Ngày mai
+            </button>
+          </div>
+          <div class="action-group">
+            <button
+              id="refreshBtn"
+              type="button"
+              class="mini-btn"
+              aria-label="Làm mới dữ liệu"
+            >
+              ↻
+            </button>
+            <button id="toggleFiltersBtn" type="button" class="mini-btn">
+              ▲ Thu gọn
+            </button>
+          </div>
+        </div>
+
+        <nav class="nav-tabs" role="tablist" aria-label="Chế độ thao tác">
+          <button
+            id="tabOrder"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            class="nav-tab is-active"
+          >
+            Báo Hàng
+          </button>
+          <button
+            id="tabReceive"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="nav-tab"
+          >
+            Nhận Hàng
+          </button>
+          <button
+            id="tabSummary"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            class="nav-tab"
+          >
+            Tổng Hợp Ngày
+          </button>
+        </nav>
+
+        <div class="search-wrap quick-search-bar">
+          <input
+            id="searchInput"
+            type="text"
+            class="control-input"
+            placeholder="Tìm tên hoặc mã mặt hàng..."
+            autocomplete="off"
+          />
+          <button
+            id="clearSearchBtn"
+            type="button"
+            class="clear-search-btn hidden"
+            aria-label="Xóa tìm kiếm"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div id="filtersPanel" class="filters-panel">
+          <div class="filters-grid">
+            <div class="input-wrap">
+              <input
+                id="staffNameInput"
+                type="text"
+                class="control-input has-clear"
+                placeholder="Tên người thực hiện..."
+                autocomplete="name"
+              />
+              <button
+                id="clearStaffBtn"
+                type="button"
+                class="clear-search-btn hidden"
+                aria-label="Xóa tên người thực hiện"
+              >
+                ✕
+              </button>
+            </div>
+            <select id="deptSelect" class="control-select" aria-label="Bộ phận">
+              <option value="ALL">Tất cả bộ phận</option>
+            </select>
+          </div>
+
+          <div class="filters-single">
+            <select
+              id="categorySelect"
+              class="control-select"
+              aria-label="Nhóm hàng"
+            >
+              <option value="ALL">Tất cả nhóm</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="supplierRow" class="supplier-bar hidden">
+          <div id="vendorComboWrap" class="vendor-combo-wrap">
+            <input
+              id="supplierComboInput"
+              type="text"
+              class="control-input vendor-combo-input"
+              placeholder="Người bán / NCC (gõ tên/nhóm hoặc bấm chọn)..."
+              autocomplete="off"
+              aria-label="Người bán / Nhà cung cấp"
+              aria-expanded="false"
+            />
+            <button
+              id="clearSupplierBtn"
+              type="button"
+              class="vendor-clear-btn hidden"
+              aria-label="Xóa chọn người bán"
+            >
+              ✕
+            </button>
+            <button
+              id="vendorToggleBtn"
+              type="button"
+              class="vendor-toggle-btn"
+              aria-label="Mở danh sách người bán"
+            >
+              ▾
+            </button>
+          </div>
+        </div>
+
+        <div id="statusPills" class="status-pills">
+          <button type="button" data-status="ALL" class="pill-btn is-active">
+            Tất cả (0)
+          </button>
+          <button type="button" data-status="PENDING" class="pill-btn">
+            Đang nhập (0)
+          </button>
+          <button type="button" data-status="DONE" class="pill-btn">
+            Đã báo (0)
+          </button>
+        </div>
+
+        <div id="quickFilterRow" class="quick-filter-row hidden">
+          <button type="button" data-quick="ALL" class="quick-chip is-active">
+            Tất cả
+          </button>
+          <button type="button" data-quick="HAS_ORDER" class="quick-chip">
+            Có báo/Tồn
+          </button>
+          <button type="button" data-quick="PENDING_ONLY" class="quick-chip">
+            Tồn chưa nhận
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-area">
+      <section id="viewEntries" class="view-section">
+        <div id="listContainer"></div>
+      </section>
+
+      <section id="viewSummary" class="view-section hidden">
+        <div class="summary-grid">
+          <div class="stat-card">
+            <div class="stat-label">Ngày chọn</div>
+            <div id="statDate" class="stat-value">-</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Báo hàng</div>
+            <div id="statOrderCount" class="stat-value">0 món</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Nhận hàng</div>
+            <div id="statReceiveCount" class="stat-value">0 món</div>
+          </div>
+        </div>
+        <div class="stat-card stat-card-wide">
+          <div class="stat-label">Tổng giá trị nhận trong ngày</div>
+          <div id="statReceiveValue" class="stat-value">0 đ</div>
+        </div>
+        <div id="summaryContainer" class="history-list"></div>
+      </section>
+    </main>
+
+    <footer id="appFooter" class="app-footer">
+      <div class="footer-inner">
+        <div class="draft-info">
+          <button
+            id="previewDraftsBtn"
+            type="button"
+            class="draft-summary-btn"
+            aria-label="Xem danh sách món đã nhập"
+          >
+            Đã nhập: <strong id="draftCountText">0</strong> món
+          </button>
+          <button
+            id="clearDraftsBtn"
+            type="button"
+            class="clear-draft-btn hidden"
+          >
+            Xóa nháp
+          </button>
+        </div>
+        <button id="submitBtn" type="button" class="submit-btn" disabled>
+          Gửi Phiếu Báo Hàng
+        </button>
+      </div>
+    </footer>
+
+    <div
+      id="vendorBackdrop"
+      class="vendor-backdrop hidden"
+      aria-hidden="true"
+    ></div>
+    <section
+      id="vendorPickerPanel"
+      class="vendor-picker-panel hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Danh sách người bán / nhà cung cấp"
+    >
+      <div class="vendor-picker-handle"></div>
+      <div class="vendor-picker-header">
+        <span class="vendor-picker-title">Chọn người bán / nhà cung cấp</span>
+        <button
+          id="vendorCloseBtn"
+          type="button"
+          class="vendor-picker-close"
+          aria-label="Đóng danh sách người bán"
+        >
+          ✕
+        </button>
+      </div>
+      <div id="vendorPickerList" class="vendor-picker-list"></div>
+    </section>
+
+    <div
+      id="modalBackdrop"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div class="modal-card">
+        <div id="modalTitle" class="modal-title"></div>
+        <div id="modalBody" class="modal-body"></div>
+        <div id="modalDetail" class="modal-detail hidden"></div>
+        <button id="modalOkBtn" type="button" class="modal-ok">Đóng</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

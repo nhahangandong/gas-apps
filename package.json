@@ -1,0 +1,15 @@
+{
+  "name": "gas-apps-monorepo",
+  "private": true,
+  "packageManager": "pnpm@10",
+  "scripts": {
+    "build": "pnpm -r --filter './apps/*' build",
+    "push": "pnpm -r --filter './apps/*' push",
+    "deploy": "pnpm -r --filter './apps/*' deploy",
+    "new:app": "node scripts/new-app.mjs"
+  },
+  "devDependencies": {
+    "@google/clasp": "^3.4.1",
+    "vite": "^8.4.0"
+  }
+}

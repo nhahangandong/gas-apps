@@ -1,0 +1,24 @@
+{
+  "name": "@apps/bom-bep",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && pnpm copy:html",
+    "copy:html": "node -e \"const fs=require('fs'),p=require('path'); fs.mkdirSync('gas-src',{recursive:true}); fs.copyFileSync(path.join('dist-gas','index.html'),path.join('gas-src','index.html'));\"",
+    "preview": "vite preview",
+    "push": "clasp push",
+    "deploy": "clasp deploy",
+    "sync:gas": "pnpm build && clasp push"
+  },
+  "dependencies": {
+    "@repo/gas-shared": "workspace:*",
+    "@repo/ui-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@google/clasp": "^3.4.1",
+    "vite": "^8.4.0",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

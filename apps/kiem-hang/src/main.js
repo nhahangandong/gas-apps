@@ -17,7 +17,7 @@ const state = {
   searchQuery: "",
   statusFilter: "ALL",
   drafts: {},
-  submitting: false
+  submitting: false,
 };
 
 const el = {
@@ -37,6 +37,7 @@ const el = {
   staffNameInput: document.getElementById("staffNameInput"),
   clearStaffBtn: document.getElementById("clearStaffBtn"),
   deptSelect: document.getElementById("deptSelect"),
+  bottomSearchBar: document.getElementById("bottomSearchBar"),
   searchInput: document.getElementById("searchInput"),
   clearSearchBtn: document.getElementById("clearSearchBtn"),
   categorySelect: document.getElementById("categorySelect"),
@@ -54,7 +55,7 @@ const el = {
   modalTitle: document.getElementById("modalTitle"),
   modalBody: document.getElementById("modalBody"),
   modalDetail: document.getElementById("modalDetail"),
-  modalOkBtn: document.getElementById("modalOkBtn")
+  modalOkBtn: document.getElementById("modalOkBtn"),
 };
 
 let lastScrollY = window.scrollY || 0;
@@ -79,11 +80,15 @@ function formatQty(val) {
   const n = roundQty(val);
   return Number.isInteger(n)
     ? String(n)
-    : String(n).replace(/(\.\d*?[1-9])0+$/, "$1").replace(/\.0+$/, "");
+    : String(n)
+        .replace(/(\.\d*?[1-9])0+$/, "$1")
+        .replace(/\.0+$/, "");
 }
 
 function parseValidQty(rawVal) {
-  const s = String(rawVal ?? "").trim().replace(",", ".");
+  const s = String(rawVal ?? "")
+    .trim()
+    .replace(",", ".");
   if (s === "") return null;
   const n = parseFloat(s);
   if (!isFinite(n) || n < 0) return null;
@@ -123,20 +128,27 @@ function hideModal() {
 
 function syncStaffClearButton() {
   if (!el.clearStaffBtn || !el.staffNameInput) return;
-  el.clearStaffBtn.classList.toggle("hidden", el.staffNameInput.value.length === 0);
+  el.clearStaffBtn.classList.toggle(
+    "hidden",
+    el.staffNameInput.value.length === 0,
+  );
 }
 
 function getPeriodsList() {
   const set = new Set([
-    ...(state.inventory && Array.isArray(state.inventory.periods) ? state.inventory.periods : []),
+    ...(state.inventory && Array.isArray(state.inventory.periods)
+      ? state.inventory.periods
+      : []),
     ...state.customPeriods,
-    ...(state.selectedPeriod ? [state.selectedPeriod] : [])
+    ...(state.selectedPeriod ? [state.selectedPeriod] : []),
   ]);
   return Array.from(set).sort();
 }
 
 function getAllItems() {
-  return state.inventory && Array.isArray(state.inventory.items) ? state.inventory.items : [];
+  return state.inventory && Array.isArray(state.inventory.items)
+    ? state.inventory.items
+    : [];
 }
 
 function getItemUnits(item) {
@@ -150,7 +162,10 @@ function getDeptItems() {
   const items = getAllItems();
   if (state.deptFilter === "ALL") return items;
   return items.filter(
-    (i) => String(i.department || "").trim().toLowerCase() === state.deptFilter.trim().toLowerCase()
+    (i) =>
+      String(i.department || "")
+        .trim()
+        .toLowerCase() === state.deptFilter.trim().toLowerCase(),
   );
 }
 
@@ -159,8 +174,8 @@ function getAvailableCategoriesForDept() {
     new Set(
       getDeptItems()
         .map((i) => String(i.category || "").trim())
-        .filter(Boolean)
-    )
+        .filter(Boolean),
+    ),
   ).sort((a, b) => a.localeCompare(b, "vi"));
 }
 
@@ -168,22 +183,34 @@ function syncCategoryFilterWithDept() {
   if (state.categoryFilter === "ALL") return;
   const availableCats = getAvailableCategoriesForDept();
   const matched = availableCats.find(
-    (c) => c.toLowerCase() === String(state.categoryFilter || "").trim().toLowerCase()
+    (c) =>
+      c.toLowerCase() ===
+      String(state.categoryFilter || "")
+        .trim()
+        .toLowerCase(),
   );
   state.categoryFilter = matched || "ALL";
 }
 
 function getScopeItems() {
   const kw = state.searchQuery.trim().toLowerCase();
-  const activeCat = String(state.categoryFilter || "").trim().toLowerCase();
+  const activeCat = String(state.categoryFilter || "")
+    .trim()
+    .toLowerCase();
 
   return getDeptItems().filter((item) => {
-    const itemCat = String(item.category || "").trim().toLowerCase();
+    const itemCat = String(item.category || "")
+      .trim()
+      .toLowerCase();
     const matchCat = state.categoryFilter === "ALL" || itemCat === activeCat;
     const matchKw =
       !kw ||
-      String(item.name || "").toLowerCase().includes(kw) ||
-      String(item.code || "").toLowerCase().includes(kw);
+      String(item.name || "")
+        .toLowerCase()
+        .includes(kw) ||
+      String(item.code || "")
+        .toLowerCase()
+        .includes(kw);
     return matchCat && matchKw;
   });
 }
@@ -206,9 +233,12 @@ function getPendingEntries() {
     const qty = parseValidQty(d.qty);
     if (qty === null) continue;
     const item = itemsByCode.get(code);
-    const units = item ? getItemUnits(item) : [{ label: item ? item.unit : "", factor: 1 }];
+    const units = item
+      ? getItemUnits(item)
+      : [{ label: item ? item.unit : "", factor: 1 }];
     const activeUnit = units[d.unitIndex || 0] || units[0];
-    const factor = roundQty(activeUnit.factor) > 0 ? roundQty(activeUnit.factor) : 1;
+    const factor =
+      roundQty(activeUnit.factor) > 0 ? roundQty(activeUnit.factor) : 1;
 
     entries.push({
       code,
@@ -217,9 +247,11 @@ function getPendingEntries() {
       factor,
       unitLabel: activeUnit.label || "",
       baseUnit: (item && item.unit) || activeUnit.label || "",
-      department: (item && item.department) || (state.deptFilter !== "ALL" ? state.deptFilter : ""),
+      department:
+        (item && item.department) ||
+        (state.deptFilter !== "ALL" ? state.deptFilter : ""),
       convertedQty: roundQty(qty * factor),
-      mode: d.mode === "overwrite" ? "overwrite" : "add"
+      mode: d.mode === "overwrite" ? "overwrite" : "add",
     });
   }
 
@@ -231,7 +263,7 @@ function openDraftsPreviewModal() {
   if (pending.length === 0) {
     showModal(
       "Danh sách nháp kiểm kê",
-      `Chưa có mặt hàng nào được nhập số lượng cho kỳ ${state.selectedPeriod || "hiện tại"}.`
+      `Chưa có mặt hàng nào được nhập số lượng cho kỳ ${state.selectedPeriod || "hiện tại"}.`,
     );
     return;
   }
@@ -239,7 +271,9 @@ function openDraftsPreviewModal() {
   const lines = pending.map((e, idx) => {
     const unitPart = `${formatQty(e.qty)} ${e.unitLabel || e.baseUnit}`;
     const convPart =
-      e.factor !== 1 && e.baseUnit ? ` → ${formatQty(e.convertedQty)} ${e.baseUnit}` : "";
+      e.factor !== 1 && e.baseUnit
+        ? ` → ${formatQty(e.convertedQty)} ${e.baseUnit}`
+        : "";
     const modePart = e.mode === "overwrite" ? " [Ghi đè]" : "";
     return `${idx + 1}. ${e.name} (${e.code}): ${unitPart}${convPart}${modePart}`;
   });
@@ -247,7 +281,7 @@ function openDraftsPreviewModal() {
   showModal(
     `Món nháp kiểm kê (${pending.length} món)`,
     `Kỳ kiểm kê: ${state.selectedPeriod || "-"}`,
-    lines.join("\n")
+    lines.join("\n"),
   );
 }
 
@@ -267,10 +301,21 @@ function updateStatusCountersAndFooter() {
 
   const pending = getPendingEntries();
   el.draftCountText.textContent = String(pending.length);
-  el.clearDraftsBtn.classList.toggle("hidden", pending.length === 0 || state.submitting);
+  el.clearDraftsBtn.classList.toggle(
+    "hidden",
+    pending.length === 0 || state.submitting,
+  );
   el.submitBtn.disabled = pending.length === 0 || state.submitting;
-  el.submitBtn.textContent = state.submitting ? "Đang lưu..." : "Gửi Phiếu Kiểm Kê";
-  el.appFooter.classList.toggle("hidden", state.activeView !== "count");
+  el.submitBtn.textContent = state.submitting
+    ? "Đang lưu..."
+    : "Gửi Phiếu Kiểm Kê";
+
+  const isCountView = state.activeView === "count";
+  el.appFooter.classList.toggle("hidden", !isCountView);
+  if (el.bottomSearchBar) {
+    // el.bottomSearchBar.classList.toggle("hidden", !isCountView);
+    el.bottomSearchBar.classList.remove("hidden");
+  }
 }
 
 function renderHeaderControls() {
@@ -278,13 +323,15 @@ function renderHeaderControls() {
   el.periodSelect.innerHTML = periods
     .map(
       (p) =>
-        `<option value="${escapeHtml(p)}"${p === state.selectedPeriod ? " selected" : ""}>${escapeHtml(p)}</option>`
+        `<option value="${escapeHtml(p)}"${p === state.selectedPeriod ? " selected" : ""}>${escapeHtml(p)}</option>`,
     )
     .join("");
 
   el.newPeriodBox.classList.toggle("hidden", !state.showNewPeriod);
   el.filtersPanel.classList.toggle("hidden", state.filtersCollapsed);
-  el.toggleFiltersBtn.textContent = state.filtersCollapsed ? "▼ Bộ lọc" : "▲ Thu gọn";
+  el.toggleFiltersBtn.textContent = state.filtersCollapsed
+    ? "▼ Bộ lọc"
+    : "▲ Thu gọn";
   el.clearSearchBtn.classList.toggle("hidden", !state.searchQuery);
   syncStaffClearButton();
 
@@ -297,13 +344,15 @@ function renderHeaderControls() {
   el.viewHistory.classList.toggle("hidden", isCountView);
 
   const depts =
-    state.inventory && Array.isArray(state.inventory.departments) ? state.inventory.departments : [];
+    state.inventory && Array.isArray(state.inventory.departments)
+      ? state.inventory.departments
+      : [];
   el.deptSelect.innerHTML =
     `<option value="ALL">Tất cả bộ phận</option>` +
     depts
       .map(
         (d) =>
-          `<option value="${escapeHtml(d)}"${d === state.deptFilter ? " selected" : ""}>${escapeHtml(d)}</option>`
+          `<option value="${escapeHtml(d)}"${d === state.deptFilter ? " selected" : ""}>${escapeHtml(d)}</option>`,
       )
       .join("");
 
@@ -314,7 +363,7 @@ function renderHeaderControls() {
     cats
       .map(
         (c) =>
-          `<option value="${escapeHtml(c)}"${c === state.categoryFilter ? " selected" : ""}>${escapeHtml(c)}</option>`
+          `<option value="${escapeHtml(c)}"${c === state.categoryFilter ? " selected" : ""}>${escapeHtml(c)}</option>`,
       )
       .join("");
 
@@ -336,7 +385,10 @@ function renderCountView() {
       </div>
     `;
     const retryBtn = document.getElementById("inlineRetryBtn");
-    if (retryBtn) retryBtn.addEventListener("click", () => loadInventory(state.selectedPeriod, true));
+    if (retryBtn)
+      retryBtn.addEventListener("click", () =>
+        loadInventory(state.selectedPeriod, true),
+      );
     return;
   }
 
@@ -349,12 +401,19 @@ function renderCountView() {
   el.listContainer.innerHTML = items
     .map((item) => {
       const units = getItemUnits(item);
-      const draft = state.drafts[item.code] || { qty: "", mode: "add", unitIndex: 0 };
+      const draft = state.drafts[item.code] || {
+        qty: "",
+        mode: "add",
+        unitIndex: 0,
+      };
       const activeUnit = units[draft.unitIndex] || units[0];
       const validQty = parseValidQty(draft.qty);
       const hasDraft = validQty !== null;
-      const convertedQty = hasDraft ? roundQty(validQty * roundQty(activeUnit.factor || 1)) : 0;
-      const showConvert = hasDraft && (Number(activeUnit.factor) !== 1 || units.length > 1);
+      const convertedQty = hasDraft
+        ? roundQty(validQty * roundQty(activeUnit.factor || 1))
+        : 0;
+      const showConvert =
+        hasDraft && (Number(activeUnit.factor) !== 1 || units.length > 1);
 
       const statusBadge = item.isCounted
         ? `<span class="counted-badge">Đã đếm: ${escapeHtml(item.countedQty)} ${escapeHtml(item.unit)}</span>`
@@ -367,8 +426,8 @@ function renderCountView() {
                 .map(
                   (u, idx) =>
                     `<option value="${idx}"${idx === Number(draft.unitIndex || 0) ? " selected" : ""}>${escapeHtml(
-                      u.label
-                    )}${Number(u.factor) !== 1 ? ` (×${escapeHtml(u.factor)})` : ""}</option>`
+                      u.label,
+                    )}${Number(u.factor) !== 1 ? ` (×${escapeHtml(u.factor)})` : ""}</option>`,
                 )
                 .join("")}
             </select>`
@@ -467,7 +526,7 @@ function renderHistoryView() {
             ${escapeHtml(item.countedQty)} <span>${escapeHtml(item.unit)}</span>
           </div>
         </div>
-      `
+      `,
     )
     .join("");
 }
@@ -479,7 +538,9 @@ function render() {
 }
 
 function syncCardLiveState(code) {
-  const card = el.listContainer.querySelector(`[data-card-code="${CSS.escape(code)}"]`);
+  const card = el.listContainer.querySelector(
+    `[data-card-code="${CSS.escape(code)}"]`,
+  );
   if (!card) return;
   const item = getAllItems().find((i) => i.code === code);
   if (!item) return;
@@ -489,13 +550,20 @@ function syncCardLiveState(code) {
   const activeUnit = units[draft.unitIndex] || units[0];
   const validQty = parseValidQty(draft.qty);
   const hasDraft = validQty !== null;
-  const convertedQty = hasDraft ? roundQty(validQty * roundQty(activeUnit.factor || 1)) : 0;
-  const showConvert = hasDraft && (Number(activeUnit.factor) !== 1 || units.length > 1);
+  const convertedQty = hasDraft
+    ? roundQty(validQty * roundQty(activeUnit.factor || 1))
+    : 0;
+  const showConvert =
+    hasDraft && (Number(activeUnit.factor) !== 1 || units.length > 1);
 
   card.classList.toggle("drafted", hasDraft);
-  const convertEl = card.querySelector(`[data-convert-code="${CSS.escape(code)}"]`);
+  const convertEl = card.querySelector(
+    `[data-convert-code="${CSS.escape(code)}"]`,
+  );
   if (convertEl) {
-    convertEl.textContent = showConvert ? `Quy đổi: ${convertedQty} ${item.unit}` : "";
+    convertEl.textContent = showConvert
+      ? `Quy đổi: ${convertedQty} ${item.unit}`
+      : "";
     convertEl.classList.toggle("hidden", !showConvert);
   }
 }
@@ -510,10 +578,16 @@ async function loadInventory(targetPeriod, forceRefresh) {
 
   try {
     const periodArg = targetPeriod || state.selectedPeriod || "";
-    const res = await callGas("getInventoryData", [periodArg, Boolean(forceRefresh)], 2, 1200, (attempt) => {
-      state.statusText = `Máy chủ đang bận, tự động thử lại lần ${attempt}...`;
-      renderCountView();
-    });
+    const res = await callGas(
+      "getInventoryData",
+      [periodArg, Boolean(forceRefresh)],
+      2,
+      1200,
+      (attempt) => {
+        state.statusText = `Máy chủ đang bận, tự động thử lại lần ${attempt}...`;
+        renderCountView();
+      },
+    );
 
     if (!res || res.ok === false) {
       state.errorMsg = (res && res.error) || "Dữ liệu trả về không hợp lệ.";
@@ -534,7 +608,7 @@ function applyNewPeriod() {
   if (!norm) {
     showModal(
       "Định dạng kỳ chưa đúng",
-      "Vui lòng nhập kỳ theo định dạng YYYY-MM (ví dụ: 2026-12 hoặc 12/2026)."
+      "Vui lòng nhập kỳ theo định dạng YYYY-MM (ví dụ: 2026-12 hoặc 12/2026).",
     );
     return;
   }
@@ -560,7 +634,10 @@ async function handleSubmit() {
     renderHeaderControls();
     el.staffNameInput.classList.add("input-error");
     el.staffNameInput.focus();
-    showModal("Thiếu thông tin", "Vui lòng nhập Tên người kiểm kê trước khi gửi phiếu.");
+    showModal(
+      "Thiếu thông tin",
+      "Vui lòng nhập Tên người kiểm kê trước khi gửi phiếu.",
+    );
     return;
   }
 
@@ -577,7 +654,7 @@ async function handleSubmit() {
     period: state.selectedPeriod,
     staffName: cleanStaff,
     areaNote: state.deptFilter !== "ALL" ? state.deptFilter : "",
-    entries: pending
+    entries: pending,
   };
 
   try {
@@ -587,24 +664,31 @@ async function handleSubmit() {
         .slice(0, 8)
         .map(
           (e) =>
-            `• ${e.name}: ${e.convertedQty} ${e.baseUnit} (${e.mode === "overwrite" ? "Ghi đè" : "Cộng thêm"})`
+            `• ${e.name}: ${e.convertedQty} ${e.baseUnit} (${e.mode === "overwrite" ? "Ghi đè" : "Cộng thêm"})`,
         )
         .join("\n");
-      const extra = pending.length > 8 ? `\n...và ${pending.length - 8} mặt hàng khác` : "";
+      const extra =
+        pending.length > 8 ? `\n...và ${pending.length - 8} mặt hàng khác` : "";
 
       showModal(
         "Ghi nhận kiểm kê thành công",
         `Đã lưu ${pending.length} mặt hàng vào kỳ ${state.selectedPeriod}.`,
-        `Người kiểm: ${cleanStaff}\n${preview}${extra}`
+        `Người kiểm: ${cleanStaff}\n${preview}${extra}`,
       );
 
       state.drafts = {};
       await loadInventory(state.selectedPeriod, true);
     } else {
-      showModal("Lưu phiếu chưa thành công", (res && res.message) || "Vui lòng thử lại.");
+      showModal(
+        "Lưu phiếu chưa thành công",
+        (res && res.message) || "Vui lòng thử lại.",
+      );
     }
   } catch (err) {
-    showModal("Lỗi kết nối máy chủ", err && err.message ? err.message : String(err));
+    showModal(
+      "Lỗi kết nối máy chủ",
+      err && err.message ? err.message : String(err),
+    );
   } finally {
     state.submitting = false;
     updateStatusCountersAndFooter();
@@ -615,23 +699,33 @@ function bindEvents() {
   window.addEventListener(
     "scroll",
     () => {
-      const currentY = window.scrollY || document.scrollingElement?.scrollTop || 0;
+      const currentY =
+        window.scrollY || document.scrollingElement?.scrollTop || 0;
       const delta = currentY - lastScrollY;
       lastScrollY = currentY;
 
       if (Date.now() < ignoreScrollUntil) return;
 
-      if (currentY > 140 && delta > 14 && !state.filtersCollapsed && !state.showNewPeriod) {
+      if (
+        currentY > 140 &&
+        delta > 14 &&
+        !state.filtersCollapsed &&
+        !state.showNewPeriod
+      ) {
         state.filtersCollapsed = true;
         autoCollapsedByScroll = true;
         renderHeaderControls();
-      } else if (currentY < 30 && autoCollapsedByScroll && state.filtersCollapsed) {
+      } else if (
+        currentY < 30 &&
+        autoCollapsedByScroll &&
+        state.filtersCollapsed
+      ) {
         state.filtersCollapsed = false;
         autoCollapsedByScroll = false;
         renderHeaderControls();
       }
     },
-    { passive: true }
+    { passive: true },
   );
 
   el.tabCount.addEventListener("click", () => {
@@ -661,7 +755,9 @@ function bindEvents() {
     if (e.key === "Enter") applyNewPeriod();
   });
 
-  el.refreshBtn.addEventListener("click", () => loadInventory(state.selectedPeriod, true));
+  el.refreshBtn.addEventListener("click", () =>
+    loadInventory(state.selectedPeriod, true),
+  );
 
   el.toggleFiltersBtn.addEventListener("click", () => {
     autoCollapsedByScroll = false;
@@ -752,11 +848,17 @@ function bindEvents() {
 
     const cur = state.drafts[code] || { qty: "", mode: "add", unitIndex: 0 };
     if (action === "unit") {
-      state.drafts[code] = { ...cur, unitIndex: parseInt(target.value, 10) || 0 };
+      state.drafts[code] = {
+        ...cur,
+        unitIndex: parseInt(target.value, 10) || 0,
+      };
       syncCardLiveState(code);
       updateStatusCountersAndFooter();
     } else if (action === "mode") {
-      state.drafts[code] = { ...cur, mode: target.value === "overwrite" ? "overwrite" : "add" };
+      state.drafts[code] = {
+        ...cur,
+        mode: target.value === "overwrite" ? "overwrite" : "add",
+      };
       updateStatusCountersAndFooter();
     }
   });
@@ -788,3 +890,4 @@ try {
 bindEvents();
 render();
 loadInventory("", false);
+// ```[cite: 7]

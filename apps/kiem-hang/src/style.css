@@ -29,7 +29,9 @@ body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif;
   font-size: 13px;
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
@@ -38,7 +40,7 @@ body {
 }
 
 body {
-  padding-bottom: 74px;
+  padding-bottom: 120px;
 }
 
 .hidden {
@@ -158,7 +160,9 @@ body {
   cursor: pointer;
   white-space: nowrap;
   min-width: 0;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 button.nav-tab.is-active {
@@ -167,10 +171,6 @@ button.nav-tab.is-active {
   border-color: #ffffff;
   font-weight: 700;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-}
-
-.quick-search-bar {
-  margin-top: 6px;
 }
 
 .filters-panel {
@@ -344,13 +344,18 @@ button.pill-btn.is-active {
   box-shadow: var(--shadow);
   min-width: 0;
   max-width: 100%;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .item-card.drafted {
   border-color: var(--accent);
   background: #f0fdf4;
-  box-shadow: 0 0 0 1px var(--accent), var(--shadow);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    var(--shadow);
 }
 
 .item-main {
@@ -546,6 +551,37 @@ button.pill-btn.is-active {
   font-weight: 500;
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+.bottom-search-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 53px;
+  z-index: 19;
+  background: rgba(241, 245, 249, 0.96);
+  backdrop-filter: blur(6px);
+  border-top: 1px solid var(--border);
+  padding: 6px 10px;
+  max-width: 100%;
+}
+
+.bottom-search-inner {
+  max-width: 720px;
+  margin: 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.bottom-search-bar .quick-search-bar {
+  margin-top: 0;
+}
+
+.bottom-search-bar .control-input {
+  height: 36px;
+  font-size: 13px;
+  border-color: #94a3b8;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
 }
 
 .app-footer {

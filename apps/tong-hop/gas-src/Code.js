@@ -546,13 +546,15 @@ function syncCatalogToSingleTargetSheet(targetSheet, catalogList, options = {}) 
 
 function syncCatalogToSourcesInternal(ss, cfg, catalogList) {
   const summary = [];
+  const preserveDept = !toBool(cfg.GHI_DE_BO_PHAN);
+
   if (cfg.MUA_HANG_FILE_ID) {
     const buySs = SpreadsheetApp.openById(cfg.MUA_HANG_FILE_ID);
     const buyCatName = cfg.MUA_HANG_CATALOG_SHEET || "DM_HANG_HOA";
     const buyCatSh = buySs.getSheetByName(buyCatName);
     if (buyCatSh) {
       const n = syncCatalogToSingleTargetSheet(buyCatSh, catalogList, {
-        preserveExistingDept: true
+        preserveExistingDept: preserveDept
       });
       summary.push(`Mua Hàng (${buyCatName}): ${n} dòng`);
     }
@@ -564,7 +566,7 @@ function syncCatalogToSourcesInternal(ss, cfg, catalogList) {
     const cntCatSh = cntSs.getSheetByName(cntCatName);
     if (cntCatSh) {
       const n = syncCatalogToSingleTargetSheet(cntCatSh, catalogList, {
-        preserveExistingDept: true
+        preserveExistingDept: preserveDept
       });
       summary.push(`Kiểm Hàng (${cntCatName}): ${n} dòng`);
     }

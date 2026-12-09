@@ -398,6 +398,7 @@ function submitOrderReceiveBatch(payload) {
   const vendorSheet = ss.getSheetByName(SHEET_NAMES.VENDOR);
   const allowedSuppliers = new Set();
   const codeBySupplierName = new Map();
+  const nameBySupplierCode = new Map();
 
   if (vendorSheet && vendorSheet.getLastRow() > 1) {
     const vMap = getHeaderMap(vendorSheet);
@@ -412,8 +413,11 @@ function submitOrderReceiveBatch(payload) {
       }
       const vendorCode = String(r[vMap["Ma_NCC"]] ?? "").trim();
       allowedSuppliers.add(name);
-      if (vendorCode && !codeBySupplierName.has(name)) {
-        codeBySupplierName.set(name, vendorCode);
+      if (vendorCode) {
+        if (!codeBySupplierName.has(name)) codeBySupplierName.set(name, vendorCode);
+        if (!nameBySupplierCode.has(vendorCode.toLowerCase())) {
+          nameBySupplierCode.set(vendorCode.toLowerCase(), name);
+        }
       }
     }
   }
@@ -447,13 +451,8 @@ function submitOrderReceiveBatch(payload) {
       Ngay_Bao: typeof txMap["Ngay_Bao"] === "number" ? txMap["Ngay_Bao"] : -1
     };
 
-    const rawSupplier = String(payload.supplierName || "").trim();
-    const rawSupplierCode = String(payload.supplierCode || "").trim();
-    const isValidSupplier = allowedSuppliers.size === 0 || allowedSuppliers.has(rawSupplier);
-    const supplierName = isValidSupplier ? rawSupplier : "";
-    const supplierCode = isValidSupplier
-      ? (codeBySupplierName.get(rawSupplier) || rawSupplierCode)
-      : "";
+    const fallbackSupplierNameRaw = String(payload.supplierName || "").trim();
+    const fallbackSupplierCodeRaw = String(payload.supplierCode || "").trim();
 
     const rowsToAppend = [];
 
@@ -462,10 +461,25 @@ function submitOrderReceiveBatch(payload) {
       if (!code) continue;
 
       const mode = normalizeMode(entry.mode || payload.mode);
+      let entrySupplierName = String(entry.supplierName || fallbackSupplierNameRaw).trim();
+      let entrySupplierCode = String(entry.supplierCode || fallbackSupplierCodeRaw).trim();
+
+      if (!entrySupplierName && entrySupplierCode && nameBySupplierCode.has(entrySupplierCode.toLowerCase())) {
+        entrySupplierName = nameBySupplierCode.get(entrySupplierCode.toLowerCase());
+      }
+      if (entrySupplierName && !entrySupplierCode && codeBySupplierName.has(entrySupplierName)) {
+        entrySupplierCode = codeBySupplierName.get(entrySupplierName);
+      }
+
+      const isValidSupplier =
+        allowedSuppliers.size === 0 || (entrySupplierName && allowedSuppliers.has(entrySupplierName));
+      const supplierName = isValidSupplier ? entrySupplierName : "";
+      const supplierCode = isValidSupplier ? entrySupplierCode : "";
+
       if (mode === "receive" && allowedSuppliers.size > 0 && !supplierName) {
         return {
           success: false,
-          message: "Người bán / Nhà cung cấp không hợp lệ hoặc chưa được chọn từ danh sách NGUOI_BAN."
+          message: `Người bán / Nhà cung cấp chưa hợp lệ cho mặt hàng "${String(entry.name || code).trim()}".`
         };
       }
 
@@ -533,9 +547,7 @@ function submitOrderReceiveBatch(payload) {
     return {
       success: true,
       date: dateStr,
-      savedCount: rowsToAppend.length,
-      supplierCode,
-      supplierName
+      savedCount: rowsToAppend.length
     };
   } finally {
     lock.releaseLock();

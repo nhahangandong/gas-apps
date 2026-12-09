@@ -6,23 +6,22 @@ const state = {
   date: getTodayISO(),
   items: [],
   vendors: [],
-  departments: [],
   costGroups: [],
   loading: true,
   statusText: "Đang tải dữ liệu ngày...",
   errorMsg: "",
   staffName: "",
-  supplierKey: "",
-  supplierKeyword: "",
-  filtersCollapsed: false,
-  deptFilter: "ALL",
-  costGroupFilter: "ALL",
-  categoryFilter: "ALL",
+  lastVendorKey: "",
+  lastCostGroupCode: "",
+  pickerKind: "",
+  pickerTargetItemCode: "",
+  sheetSearchKeyword: "",
   quickFilter: "ALL",
+  itemGroupFilter: "ALL",
   searchQuery: "",
   statusFilter: "ALL",
   drafts: {},
-  submitting: false
+  submitting: false,
 };
 
 const el = {
@@ -30,9 +29,11 @@ const el = {
   todayBtn: document.getElementById("todayBtn"),
   tomorrowBtn: document.getElementById("tomorrowBtn"),
   refreshBtn: document.getElementById("refreshBtn"),
-  toggleFiltersBtn: document.getElementById("toggleFiltersBtn"),
-  filtersPanel: document.getElementById("filtersPanel"),
-  costGroupRow: document.getElementById("costGroupRow"),
+  receiveSetupBar: document.getElementById("receiveSetupBar"),
+  orderStaffBar: document.getElementById("orderStaffBar"),
+  orderStaffInput: document.getElementById("orderStaffInput"),
+  clearOrderStaffBtn: document.getElementById("clearOrderStaffBtn"),
+  clearReceiveStaffBtn: document.getElementById("clearReceiveStaffBtn"),
   statusPills: document.getElementById("statusPills"),
   quickFilterRow: document.getElementById("quickFilterRow"),
   tabOrder: document.getElementById("tabOrder"),
@@ -41,21 +42,17 @@ const el = {
   viewEntries: document.getElementById("viewEntries"),
   viewSummary: document.getElementById("viewSummary"),
   staffNameInput: document.getElementById("staffNameInput"),
-  clearStaffBtn: document.getElementById("clearStaffBtn"),
-  deptSelect: document.getElementById("deptSelect"),
-  costGroupSelect: document.getElementById("costGroupSelect"),
-  categorySelect: document.getElementById("categorySelect"),
-  supplierRow: document.getElementById("supplierRow"),
-  vendorComboWrap: document.getElementById("vendorComboWrap"),
-  supplierComboInput: document.getElementById("supplierComboInput"),
-  clearSupplierBtn: document.getElementById("clearSupplierBtn"),
-  vendorToggleBtn: document.getElementById("vendorToggleBtn"),
   vendorBackdrop: document.getElementById("vendorBackdrop"),
   vendorPickerPanel: document.getElementById("vendorPickerPanel"),
+  vendorPickerTitle: document.getElementById("vendorPickerTitle"),
   vendorCloseBtn: document.getElementById("vendorCloseBtn"),
+  vendorSheetSearchInput: document.getElementById("vendorSheetSearchInput"),
   vendorPickerList: document.getElementById("vendorPickerList"),
+  bottomSearchBar: document.getElementById("bottomSearchBar"),
   searchInput: document.getElementById("searchInput"),
   clearSearchBtn: document.getElementById("clearSearchBtn"),
+  itemGroupPickerBtn: document.getElementById("itemGroupPickerBtn"),
+  itemGroupPickerLabel: document.getElementById("itemGroupPickerLabel"),
   listContainer: document.getElementById("listContainer"),
   summaryContainer: document.getElementById("summaryContainer"),
   statDate: document.getElementById("statDate"),
@@ -71,14 +68,12 @@ const el = {
   modalTitle: document.getElementById("modalTitle"),
   modalBody: document.getElementById("modalBody"),
   modalDetail: document.getElementById("modalDetail"),
-  modalOkBtn: document.getElementById("modalOkBtn")
+  modalOkBtn: document.getElementById("modalOkBtn"),
 };
 
-let lastScrollY = window.scrollY || 0;
-let autoCollapsedByScroll = false;
-let ignoreScrollUntil = 0;
 let isSubmittingLock = false;
-let vendorPickerOpen = false;
+let pickerOpen = false;
+let rafViewportId = null;
 
 function getTodayISO() {
   const now = new Date();
@@ -89,7 +84,9 @@ function getTodayISO() {
 }
 
 function addDaysISO(isoDate, deltaDays) {
-  const parts = String(isoDate || getTodayISO()).split("-").map(Number);
+  const parts = String(isoDate || getTodayISO())
+    .split("-")
+    .map(Number);
   const dt = new Date(parts[0] || 2026, (parts[1] || 1) - 1, parts[2] || 1);
   dt.setDate(dt.getDate() + deltaDays);
   const y = dt.getFullYear();
@@ -116,11 +113,21 @@ function foldVietnamese(str) {
 }
 
 function normalizeDeptKey(rawDept) {
-  const s = String(rawDept ?? "").trim().toUpperCase();
+  const s = String(rawDept ?? "")
+    .trim()
+    .toUpperCase();
   if (!s) return "";
-  if (s === "BE" || s === "BẾP" || s === "BEP" || s === "BỘ PHẬN BẾP") return "BE";
-  if (s === "BA" || s === "BÀN" || s === "BAN" || s === "BỘ PHẬN BÀN") return "BA";
-  if (s === "QL" || s === "QUẢN LÝ" || s === "QUAN LY" || s === "BỘ PHẬN QUẢN LÝ") return "QL";
+  if (s === "BE" || s === "BẾP" || s === "BEP" || s === "BỘ PHẬN BẾP")
+    return "BE";
+  if (s === "BA" || s === "BÀN" || s === "BAN" || s === "BỘ PHẬN BÀN")
+    return "BA";
+  if (
+    s === "QL" ||
+    s === "QUẢN LÝ" ||
+    s === "QUAN LY" ||
+    s === "BỘ PHẬN QUẢN LÝ"
+  )
+    return "QL";
   if (s === "ALL" || s === "TẤT CẢ" || s === "TAT CA") return "ALL";
   return s;
 }
@@ -134,7 +141,9 @@ function formatQty(val) {
   const n = roundQty(val);
   return Number.isInteger(n)
     ? String(n)
-    : String(n).replace(/(\.\d*?[1-9])0+$/, "$1").replace(/\.0+$/, "");
+    : String(n)
+        .replace(/(\.\d*?[1-9])0+$/, "$1")
+        .replace(/\.0+$/, "");
 }
 
 function formatMoney(val) {
@@ -143,7 +152,9 @@ function formatMoney(val) {
 }
 
 function parseValidQty(rawVal) {
-  const s = String(rawVal ?? "").trim().replace(",", ".");
+  const s = String(rawVal ?? "")
+    .trim()
+    .replace(",", ".");
   if (s === "") return null;
   const n = parseFloat(s);
   if (!isFinite(n) || n <= 0) return null;
@@ -151,7 +162,9 @@ function parseValidQty(rawVal) {
 }
 
 function parseValidPrice(rawVal) {
-  const s = String(rawVal ?? "").trim().replace(",", ".");
+  const s = String(rawVal ?? "")
+    .trim()
+    .replace(",", ".");
   if (s === "") return 0;
   const n = parseFloat(s);
   if (!isFinite(n) || n < 0) return 0;
@@ -159,7 +172,7 @@ function parseValidPrice(rawVal) {
 }
 
 function showModal(title, body, detail = "") {
-  closeVendorPicker();
+  closePickerSheet();
   el.modalTitle.textContent = title;
   el.modalBody.textContent = body;
   if (detail) {
@@ -182,13 +195,32 @@ function buildVendorKey(vendor, idx) {
   return code ? `${code}__${name}__${idx}` : `__${name}__${idx}`;
 }
 
-function buildVendorLabel(vendor) {
-  const code = String(vendor.code || "").trim();
-  const name = String(vendor.name || "").trim();
-  const group = String(vendor.group || "").trim();
-  if (code && group) return `${code} - ${name} (${group})`;
-  if (code) return `${code} - ${name}`;
-  return name;
+function findVendorByKey(key) {
+  if (!key) return null;
+  return state.vendors.find((v) => v._key === key) || null;
+}
+
+function findVendorByCodeOrName(code, name) {
+  const cleanCode = String(code || "")
+    .trim()
+    .toLowerCase();
+  const cleanName = String(name || "")
+    .trim()
+    .toLowerCase();
+  if (!cleanCode && !cleanName) return null;
+  return (
+    state.vendors.find((v) => {
+      const vCode = String(v.code || "")
+        .trim()
+        .toLowerCase();
+      const vName = String(v.name || "")
+        .trim()
+        .toLowerCase();
+      if (cleanCode && vCode === cleanCode) return true;
+      if (cleanName && vName === cleanName) return true;
+      return false;
+    }) || null
+  );
 }
 
 function buildVendorShortTitle(vendor) {
@@ -197,122 +229,86 @@ function buildVendorShortTitle(vendor) {
   return code ? `${code} - ${name}` : name;
 }
 
-function getSelectedVendor() {
-  if (!state.supplierKey) return null;
-  return state.vendors.find((v) => v._key === state.supplierKey) || null;
-}
-
-function syncStaffClearButton() {
-  if (!el.clearStaffBtn || !el.staffNameInput) return;
-  el.clearStaffBtn.classList.toggle("hidden", el.staffNameInput.value.length === 0);
-}
-
-function syncSupplierComboUI() {
-  if (!el.supplierComboInput || !el.clearSupplierBtn) return;
-  const selected = getSelectedVendor();
-  const expectedText = selected ? buildVendorShortTitle(selected) : state.supplierKeyword;
-
-  if (document.activeElement !== el.supplierComboInput && el.supplierComboInput.value !== expectedText) {
-    el.supplierComboInput.value = expectedText;
+function syncStaffInputs() {
+  const hasVal = Boolean(String(state.staffName || "").trim());
+  if (
+    el.staffNameInput &&
+    document.activeElement !== el.staffNameInput &&
+    el.staffNameInput.value !== state.staffName
+  ) {
+    el.staffNameInput.value = state.staffName;
   }
+  if (
+    el.orderStaffInput &&
+    document.activeElement !== el.orderStaffInput &&
+    el.orderStaffInput.value !== state.staffName
+  ) {
+    el.orderStaffInput.value = state.staffName;
+  }
+  if (el.clearOrderStaffBtn) {
+    el.clearOrderStaffBtn.classList.toggle("hidden", !hasVal);
+  }
+  if (el.clearReceiveStaffBtn) {
+    el.clearReceiveStaffBtn.classList.toggle("hidden", !hasVal);
+  }
+}
 
-  const hasValue = Boolean(selected || String(el.supplierComboInput.value || "").trim());
-  el.clearSupplierBtn.classList.toggle("hidden", !hasValue);
+function setStaffNameValue(val) {
+  state.staffName = val;
+  if (el.staffNameInput && el.staffNameInput.value !== val) {
+    el.staffNameInput.value = val;
+  }
+  if (el.orderStaffInput && el.orderStaffInput.value !== val) {
+    el.orderStaffInput.value = val;
+  }
+  if (String(val || "").trim()) {
+    el.staffNameInput?.classList.remove("input-error");
+    el.orderStaffInput?.classList.remove("input-error");
+  }
+  syncStaffInputs();
 }
 
 function getFilteredVendors() {
-  const kw = foldVietnamese(state.supplierKeyword);
+  const kw = foldVietnamese(state.sheetSearchKeyword);
   if (!kw) return state.vendors;
   return state.vendors.filter((v) => {
-    const hay = foldVietnamese(`${v.code || ""} ${v.name || ""} ${v.group || ""} ${v.department || ""}`);
+    const hay = foldVietnamese(
+      `${v.code || ""} ${v.name || ""} ${v.group || ""} ${v.department || ""}`,
+    );
     return hay.includes(kw);
   });
 }
 
-function renderVendorPickerList() {
-  if (!el.vendorPickerList) return;
-  const list = getFilteredVendors();
-  const selected = getSelectedVendor();
-
-  const allRowHtml = !state.supplierKeyword.trim()
-    ? `<button
-        type="button"
-        class="vendor-option-card${!selected ? " is-selected" : ""}"
-        data-vendor-key=""
-      >
-        <div class="vendor-option-main">
-          <div class="vendor-option-title">Tất cả nhà cung cấp</div>
-          <div class="vendor-option-sub">Bỏ lọc theo người bán</div>
-        </div>
-        <div class="vendor-option-check">${!selected ? "✓" : ""}</div>
-      </button>`
-    : "";
-
-  if (list.length === 0) {
-    el.vendorPickerList.innerHTML =
-      allRowHtml +
-      `<div class="vendor-empty-box">Không tìm thấy nhà cung cấp khớp với "${escapeHtml(state.supplierKeyword)}".</div>`;
-    return;
+function getCardSelectedVendor(item, draft) {
+  if (draft && draft.supplierKey) {
+    const byKey = findVendorByKey(draft.supplierKey);
+    if (byKey) return byKey;
   }
-
-  const rowsHtml = list
-    .map((v) => {
-      const isSelected = selected && selected._key === v._key;
-      const title = buildVendorShortTitle(v);
-      const subParts = [];
-      if (v.group) subParts.push(v.group);
-      if (v.department) subParts.push(v.department);
-      const subText = subParts.join(" • ") || "Nhà cung cấp";
-
-      return `
-        <button
-          type="button"
-          class="vendor-option-card${isSelected ? " is-selected" : ""}"
-          data-vendor-key="${escapeHtml(v._key)}"
-        >
-          <div class="vendor-option-main">
-            <div class="vendor-option-title">${escapeHtml(title)}</div>
-            <div class="vendor-option-sub">${escapeHtml(subText)}</div>
-          </div>
-          <div class="vendor-option-check">${isSelected ? "✓" : ""}</div>
-        </button>
-      `;
-    })
-    .join("");
-
-  el.vendorPickerList.innerHTML = allRowHtml + rowsHtml;
-}
-
-function openVendorPicker() {
-  if (state.activeMode !== "RECEIVE") return;
-  vendorPickerOpen = true;
-  if (el.vendorToggleBtn) {
-    el.vendorToggleBtn.setAttribute("aria-expanded", "true");
+  if (draft && (draft.supplierCode || draft.supplierName)) {
+    const byCode = findVendorByCodeOrName(
+      draft.supplierCode,
+      draft.supplierName,
+    );
+    if (byCode) return byCode;
   }
-  renderVendorPickerList();
-  el.vendorBackdrop.classList.remove("hidden");
-  el.vendorPickerPanel.classList.remove("hidden");
-}
-
-function closeVendorPicker() {
-  vendorPickerOpen = false;
-  if (el.vendorToggleBtn) {
-    el.vendorToggleBtn.setAttribute("aria-expanded", "false");
+  if (
+    item &&
+    (item.defaultSupplierCode ||
+      item.supplierCode ||
+      item.defaultSupplierName ||
+      item.supplierName)
+  ) {
+    const byItem = findVendorByCodeOrName(
+      item.defaultSupplierCode || item.supplierCode,
+      item.defaultSupplierName || item.supplierName,
+    );
+    if (byItem) return byItem;
   }
-  el.vendorBackdrop.classList.add("hidden");
-  el.vendorPickerPanel.classList.add("hidden");
-}
-
-function selectVendorByKey(key) {
-  state.supplierKey = key || "";
-  const found = getSelectedVendor();
-  state.supplierKeyword = found ? buildVendorShortTitle(found) : "";
-  if (el.supplierComboInput) {
-    el.supplierComboInput.value = found ? buildVendorShortTitle(found) : "";
-    el.supplierComboInput.classList.remove("input-error");
+  if (state.lastVendorKey) {
+    const byLast = findVendorByKey(state.lastVendorKey);
+    if (byLast) return byLast;
   }
-  syncSupplierComboUI();
-  closeVendorPicker();
+  return null;
 }
 
 function getDraftKey(code, mode) {
@@ -343,10 +339,14 @@ function getDefaultPriceText(item) {
 
 function isItemDone(item, mode) {
   if (mode === "RECEIVE") {
-    return roundQty(item.receivedBaseQty) > 0 || roundQty(item.pendingOrderQty) > 0;
+    return (
+      roundQty(item.receivedBaseQty) > 0 || roundQty(item.pendingOrderQty) > 0
+    );
   }
   if (mode === "ORDER") return roundQty(item.orderedBaseQty) > 0;
-  return roundQty(item.orderedBaseQty) > 0 || roundQty(item.receivedBaseQty) > 0;
+  return (
+    roundQty(item.orderedBaseQty) > 0 || roundQty(item.receivedBaseQty) > 0
+  );
 }
 
 function getItemDeptKey(item) {
@@ -357,16 +357,59 @@ function getItemCategoryName(item) {
   return String(item.itemGroup || item.category || "").trim();
 }
 
-function getCostGroupOptionsForItem(item) {
-  const itemDeptKey = getItemDeptKey(item);
-  const activeDeptKey = state.deptFilter === "ALL" ? "" : normalizeDeptKey(state.deptFilter);
-  const filterDeptKey = itemDeptKey || activeDeptKey;
+function getAvailableItemGroups() {
+  const map = new Map();
+  const sourceItems =
+    state.activeMode === "RECEIVE"
+      ? state.items.filter(
+          (item) =>
+            roundQty(item.orderedBaseQty) > 0 ||
+            roundQty(item.pendingOrderQty) > 0 ||
+            roundQty(item.receivedBaseQty) > 0,
+        )
+      : state.items;
 
+  for (const item of sourceItems) {
+    const grp = getItemCategoryName(item);
+    if (!grp) continue;
+    const key = grp.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, grp);
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => a.localeCompare(b, "vi"));
+}
+
+function syncItemGroupFilterButton() {
+  if (!el.itemGroupPickerBtn || !el.itemGroupPickerLabel) return;
+  const groups = getAvailableItemGroups();
+  const current = String(state.itemGroupFilter ?? "ALL").trim();
+
+  if (!current || current.toUpperCase() === "ALL") {
+    state.itemGroupFilter = "ALL";
+    el.itemGroupPickerLabel.textContent = "Tất cả nhóm hàng";
+    el.itemGroupPickerBtn.classList.remove("is-filtered");
+    return;
+  }
+
+  const matchedGroup =
+    groups.find(
+      (g) => String(g).trim().toLowerCase() === current.toLowerCase(),
+    ) || current;
+
+  state.itemGroupFilter = matchedGroup;
+  el.itemGroupPickerLabel.textContent = matchedGroup;
+  el.itemGroupPickerBtn.classList.add("is-filtered");
+}
+
+function getCostGroupOptionsForItem(item) {
+  const itemDeptKey = item ? getItemDeptKey(item) : "";
   const list = Array.isArray(state.costGroups) ? state.costGroups : [];
-  const filtered = filterDeptKey
+  const filtered = itemDeptKey
     ? list.filter((cg) => {
         const cgDeptKey = normalizeDeptKey(cg.deptCode || cg.department || "");
-        return !cgDeptKey || cgDeptKey === filterDeptKey;
+        return !cgDeptKey || cgDeptKey === itemDeptKey;
       })
     : list;
 
@@ -376,91 +419,393 @@ function getCostGroupOptionsForItem(item) {
 
   for (const cg of source) {
     if (!cg || typeof cg !== "object") continue;
-    const code = String(cg.code || "").trim().toUpperCase();
+    const code = String(cg.code || "")
+      .trim()
+      .toUpperCase();
     if (!code || seen.has(code)) continue;
     seen.add(code);
     const name = String(cg.name || "").trim() || code;
-    options.push({ code, name });
+    const deptLabel = String(cg.department || cg.deptCode || "").trim();
+    options.push({ code, name, deptLabel });
   }
 
-  return options.sort((a, b) => String(a.name).localeCompare(String(b.name), "vi"));
+  return options.sort((a, b) =>
+    String(a.name).localeCompare(String(b.name), "vi"),
+  );
 }
 
 function findCostGroupByCode(code) {
-  const cleanCode = String(code || "").trim().toUpperCase();
+  const cleanCode = String(code || "")
+    .trim()
+    .toUpperCase();
   if (!cleanCode) return null;
   const list = Array.isArray(state.costGroups) ? state.costGroups : [];
   const found = list.find(
-    (cg) => cg && String(cg.code || "").trim().toUpperCase() === cleanCode
+    (cg) =>
+      cg &&
+      String(cg.code || "")
+        .trim()
+        .toUpperCase() === cleanCode,
   );
   if (found) {
     return {
       code: cleanCode,
-      name: String(found.name || "").trim() || cleanCode
+      name: String(found.name || "").trim() || cleanCode,
     };
   }
   return { code: cleanCode, name: cleanCode };
 }
 
 function resolveItemCostGroup(item, draft) {
-  const cardCode = String((draft && draft.costGroupCode) || "").trim().toUpperCase();
+  const cardCode = String((draft && draft.costGroupCode) || "")
+    .trim()
+    .toUpperCase();
   if (cardCode) {
     return findCostGroupByCode(cardCode);
   }
 
-  const headerCode =
-    state.costGroupFilter && state.costGroupFilter !== "ALL"
-      ? String(state.costGroupFilter).trim().toUpperCase()
-      : "";
-  if (headerCode) {
-    return findCostGroupByCode(headerCode);
-  }
-
-  const itemCode = String(item.costGroupCode || "").trim().toUpperCase();
+  const itemCode = String(item.costGroupCode || "")
+    .trim()
+    .toUpperCase();
   if (itemCode) {
     return findCostGroupByCode(itemCode);
+  }
+
+  if (state.lastCostGroupCode) {
+    return findCostGroupByCode(state.lastCostGroupCode);
   }
 
   return { code: "", name: "" };
 }
 
-function resolveOverrideDepartment(item) {
-  if (state.deptFilter && state.deptFilter !== "ALL") {
-    const deptName = String(state.deptFilter).trim();
-    const deptCode = normalizeDeptKey(deptName);
-    return { department: deptName, deptCode };
+function renderPickerList() {
+  if (!el.vendorPickerList) return;
+  const kw = foldVietnamese(state.sheetSearchKeyword);
+
+  if (state.pickerKind === "item_group") {
+    const allGroups = getAvailableItemGroups();
+    const filteredGroups = kw
+      ? allGroups.filter((g) => foldVietnamese(g).includes(kw))
+      : allGroups;
+    const activeVal = String(state.itemGroupFilter || "ALL");
+
+    if (el.vendorPickerTitle) {
+      el.vendorPickerTitle.textContent = "Lọc theo nhóm hàng hóa";
+    }
+    if (el.vendorSheetSearchInput) {
+      el.vendorSheetSearchInput.placeholder = "Lọc nhanh nhóm hàng...";
+    }
+
+    const allRowHtml = !kw
+      ? `<button
+          type="button"
+          class="vendor-option-card${activeVal === "ALL" ? " is-selected" : ""}"
+          data-pick-value="ALL"
+        >
+          <div class="vendor-option-main">
+            <div class="vendor-option-title">Tất cả nhóm hàng</div>
+            <div class="vendor-option-sub">Hiển thị toàn bộ nhóm hàng hóa</div>
+          </div>
+          <div class="vendor-option-check">${activeVal === "ALL" ? "✓" : ""}</div>
+        </button>`
+      : "";
+
+    if (filteredGroups.length === 0) {
+      el.vendorPickerList.innerHTML =
+        allRowHtml +
+        `<div class="vendor-empty-box">Không tìm thấy nhóm hàng phù hợp.</div>`;
+      return;
+    }
+
+    const rowsHtml = filteredGroups
+      .map((grp) => {
+        const isSelected = activeVal.toLowerCase() === grp.toLowerCase();
+        return `
+          <button
+            type="button"
+            class="vendor-option-card${isSelected ? " is-selected" : ""}"
+            data-pick-value="${escapeHtml(grp)}"
+          >
+            <div class="vendor-option-main">
+              <div class="vendor-option-title">${escapeHtml(grp)}</div>
+              <div class="vendor-option-sub">Nhóm hàng hóa</div>
+            </div>
+            <div class="vendor-option-check">${isSelected ? "✓" : ""}</div>
+          </button>
+        `;
+      })
+      .join("");
+
+    el.vendorPickerList.innerHTML = allRowHtml + rowsHtml;
+    return;
   }
-  const deptName = String(item.department || "").trim();
-  const deptCode = normalizeDeptKey(item.deptCode || deptName);
-  return { department: deptName, deptCode };
+
+  if (state.pickerKind === "cost") {
+    const code = state.pickerTargetItemCode;
+    const item = code ? state.items.find((i) => i.code === code) : null;
+    const draft = code ? state.drafts[getDraftKey(code, "RECEIVE")] : null;
+    const resolved = item ? resolveItemCostGroup(item, draft) : { code: "" };
+    const currentCode = String(
+      (draft && draft.costGroupCode) || resolved.code || "",
+    )
+      .trim()
+      .toUpperCase();
+
+    if (el.vendorPickerTitle) {
+      el.vendorPickerTitle.textContent = item
+        ? `Nhóm chi phí: ${item.name}`
+        : "Chọn nhóm chi phí";
+    }
+    if (el.vendorSheetSearchInput) {
+      el.vendorSheetSearchInput.placeholder =
+        "Lọc nhanh mã hoặc tên nhóm chi phí...";
+    }
+
+    const options = getCostGroupOptionsForItem(item);
+    const filteredOptions = kw
+      ? options.filter((o) =>
+          foldVietnamese(`${o.code} ${o.name} ${o.deptLabel}`).includes(kw),
+        )
+      : options;
+
+    const clearRowHtml = !kw
+      ? `<button
+          type="button"
+          class="vendor-option-card${!currentCode ? " is-selected" : ""}"
+          data-pick-value=""
+        >
+          <div class="vendor-option-main">
+            <div class="vendor-option-title">-- Nhóm chi phí --</div>
+            <div class="vendor-option-sub">Bỏ chọn nhóm chi phí cho dòng này</div>
+          </div>
+          <div class="vendor-option-check">${!currentCode ? "✓" : ""}</div>
+        </button>`
+      : "";
+
+    if (filteredOptions.length === 0) {
+      el.vendorPickerList.innerHTML =
+        clearRowHtml +
+        `<div class="vendor-empty-box">Không tìm thấy nhóm chi phí phù hợp.</div>`;
+      return;
+    }
+
+    const rowsHtml = filteredOptions
+      .map((opt) => {
+        const isSelected = opt.code === currentCode;
+        const subText = opt.deptLabel
+          ? `${opt.code} • ${opt.deptLabel}`
+          : opt.code;
+        return `
+          <button
+            type="button"
+            class="vendor-option-card${isSelected ? " is-selected" : ""}"
+            data-pick-value="${escapeHtml(opt.code)}"
+          >
+            <div class="vendor-option-main">
+              <div class="vendor-option-title">${escapeHtml(opt.name)}</div>
+              <div class="vendor-option-sub">${escapeHtml(subText)}</div>
+            </div>
+            <div class="vendor-option-check">${isSelected ? "✓" : ""}</div>
+          </button>
+        `;
+      })
+      .join("");
+
+    el.vendorPickerList.innerHTML = clearRowHtml + rowsHtml;
+    return;
+  }
+
+  const list = getFilteredVendors();
+  const code = state.pickerTargetItemCode;
+  const draft = code ? state.drafts[getDraftKey(code, "RECEIVE")] : null;
+  const item = code ? state.items.find((i) => i.code === code) : null;
+  const currentVendor = code ? getCardSelectedVendor(item, draft) : null;
+
+  if (el.vendorPickerTitle) {
+    el.vendorPickerTitle.textContent = item
+      ? `NCC: ${item.name}`
+      : "Chọn nhà cung cấp cho món";
+  }
+  if (el.vendorSheetSearchInput) {
+    el.vendorSheetSearchInput.placeholder =
+      "Lọc nhanh tên, mã hoặc nhóm NCC...";
+  }
+
+  const clearRowHtml = !kw
+    ? `<button
+        type="button"
+        class="vendor-option-card${!currentVendor ? " is-selected" : ""}"
+        data-pick-value=""
+      >
+        <div class="vendor-option-main">
+          <div class="vendor-option-title">Chưa chọn nhà cung cấp</div>
+          <div class="vendor-option-sub">Bỏ chọn NCC cho dòng này</div>
+        </div>
+        <div class="vendor-option-check">${!currentVendor ? "✓" : ""}</div>
+      </button>`
+    : "";
+
+  if (list.length === 0) {
+    el.vendorPickerList.innerHTML =
+      clearRowHtml +
+      `<div class="vendor-empty-box">Không tìm thấy nhà cung cấp phù hợp.</div>`;
+    return;
+  }
+
+  const rowsHtml = list
+    .map((v) => {
+      const isSelected = currentVendor && currentVendor._key === v._key;
+      const title = buildVendorShortTitle(v);
+      const subParts = [];
+      if (v.group) subParts.push(v.group);
+      if (v.department) subParts.push(v.department);
+      const subText = subParts.join(" • ") || "Nhà cung cấp";
+
+      return `
+        <button
+          type="button"
+          class="vendor-option-card${isSelected ? " is-selected" : ""}"
+          data-pick-value="${escapeHtml(v._key)}"
+        >
+          <div class="vendor-option-main">
+            <div class="vendor-option-title">${escapeHtml(title)}</div>
+            <div class="vendor-option-sub">${escapeHtml(subText)}</div>
+          </div>
+          <div class="vendor-option-check">${isSelected ? "✓" : ""}</div>
+        </button>
+      `;
+    })
+    .join("");
+
+  el.vendorPickerList.innerHTML = clearRowHtml + rowsHtml;
 }
 
-function getDeptItems() {
-  if (state.deptFilter === "ALL") return state.items;
-  const targetDeptKey = normalizeDeptKey(state.deptFilter);
-  return state.items.filter((i) => {
-    const itemKey = getItemDeptKey(i);
-    if (itemKey && targetDeptKey) return itemKey === targetDeptKey;
-    return (
-      String(i.department ?? "").trim().toLowerCase() ===
-      String(state.deptFilter).trim().toLowerCase()
-    );
-  });
+function openPickerSheet(kind, targetItemCode = "") {
+  if (kind === "vendor" || kind === "cost") {
+    if (state.activeMode !== "RECEIVE" || !targetItemCode) return;
+  }
+  if (kind === "item_group" && state.activeMode === "SUMMARY") return;
+
+  state.pickerKind = kind;
+  state.pickerTargetItemCode = targetItemCode;
+  pickerOpen = true;
+  state.sheetSearchKeyword = "";
+  if (el.vendorSheetSearchInput) {
+    el.vendorSheetSearchInput.value = "";
+  }
+  renderPickerList();
+  el.vendorBackdrop.classList.remove("hidden");
+  el.vendorPickerPanel.classList.remove("hidden");
+  setTimeout(() => {
+    el.vendorSheetSearchInput?.focus();
+  }, 20);
 }
 
-// Lọc mặt hàng theo Nhóm hàng (Nhom_Hang / category), không lọc theo Nhóm chi phí để cho phép ghi đè Nhom_Chi_Phi khi gửi phiếu
+function closePickerSheet() {
+  pickerOpen = false;
+  state.pickerKind = "";
+  state.pickerTargetItemCode = "";
+  state.sheetSearchKeyword = "";
+  el.vendorBackdrop.classList.add("hidden");
+  el.vendorPickerPanel.classList.add("hidden");
+}
+
+function applyPickedValue(rawValue) {
+  const kind = state.pickerKind;
+  const code = state.pickerTargetItemCode;
+
+  if (kind === "item_group") {
+    const picked = String(rawValue ?? "").trim();
+    state.itemGroupFilter =
+      !picked || picked.toUpperCase() === "ALL" ? "ALL" : picked;
+    closePickerSheet();
+    renderHeaderControls();
+    renderEntriesView();
+    renderSummaryView();
+    return;
+  }
+
+  if (kind === "cost" && code) {
+    const item = state.items.find((i) => i.code === code);
+    const draftKey = getDraftKey(code, "RECEIVE");
+    const cur = state.drafts[draftKey] || {
+      qty: "",
+      unitIndex: item ? getDefaultUnitIndex(item, "RECEIVE") : 0,
+      unitPrice: item ? getDefaultPriceText(item) : "",
+      costGroupCode: "",
+      supplierKey: "",
+      supplierCode: "",
+      supplierName: "",
+    };
+    const chosenCost = String(rawValue || "")
+      .trim()
+      .toUpperCase();
+    if (chosenCost) {
+      state.lastCostGroupCode = chosenCost;
+    }
+    state.drafts[draftKey] = {
+      ...cur,
+      costGroupCode: chosenCost,
+    };
+    closePickerSheet();
+    renderEntriesView();
+    updateStatusCountersAndFooter();
+    return;
+  }
+
+  if (kind === "vendor" && code) {
+    const item = state.items.find((i) => i.code === code);
+    const draftKey = getDraftKey(code, "RECEIVE");
+    const cur = state.drafts[draftKey] || {
+      qty: "",
+      unitIndex: item ? getDefaultUnitIndex(item, "RECEIVE") : 0,
+      unitPrice: item ? getDefaultPriceText(item) : "",
+      costGroupCode: "",
+      supplierKey: "",
+      supplierCode: "",
+      supplierName: "",
+    };
+    const found = rawValue ? findVendorByKey(rawValue) : null;
+    state.lastVendorKey = found ? found._key : "";
+
+    state.drafts[draftKey] = {
+      ...cur,
+      supplierKey: found ? found._key : "",
+      supplierCode: found ? found.code : "",
+      supplierName: found ? found.name : "",
+    };
+    closePickerSheet();
+    renderEntriesView();
+    updateStatusCountersAndFooter();
+    return;
+  }
+
+  closePickerSheet();
+}
+
 function getScopeItems() {
   const kw = state.searchQuery.trim().toLowerCase();
+  const groupFilter = String(state.itemGroupFilter || "ALL");
 
-  return getDeptItems().filter((item) => {
-    const itemCat = getItemCategoryName(item);
-    const matchCat = state.categoryFilter === "ALL" || itemCat === state.categoryFilter;
+  return state.items.filter((item) => {
+    if (groupFilter !== "ALL") {
+      if (
+        getItemCategoryName(item).toLowerCase() !== groupFilter.toLowerCase()
+      ) {
+        return false;
+      }
+    }
 
-    const matchKw =
-      !kw ||
-      String(item.name || "").toLowerCase().includes(kw) ||
-      String(item.code || "").toLowerCase().includes(kw);
-    return matchCat && matchKw;
+    if (!kw) return true;
+    return (
+      String(item.name || "")
+        .toLowerCase()
+        .includes(kw) ||
+      String(item.code || "")
+        .toLowerCase()
+        .includes(kw) ||
+      getItemCategoryName(item).toLowerCase().includes(kw)
+    );
   });
 }
 
@@ -510,8 +855,9 @@ function getFilteredItems() {
 
 function getBaseSummaryItems() {
   const kw = state.searchQuery.trim().toLowerCase();
+  const groupFilter = String(state.itemGroupFilter || "ALL");
 
-  return getDeptItems()
+  return state.items
     .filter((item) => {
       const ordered = roundQty(item.orderedBaseQty);
       const received = roundQty(item.receivedBaseQty);
@@ -519,15 +865,24 @@ function getBaseSummaryItems() {
       const hasActivity = ordered > 0 || received > 0 || pending > 0;
       if (!hasActivity) return false;
 
-      const matchKw =
-        !kw ||
-        String(item.name || "").toLowerCase().includes(kw) ||
-        String(item.code || "").toLowerCase().includes(kw);
+      if (groupFilter !== "ALL") {
+        if (
+          getItemCategoryName(item).toLowerCase() !== groupFilter.toLowerCase()
+        ) {
+          return false;
+        }
+      }
 
-      const itemCat = getItemCategoryName(item);
-      const matchCat = state.categoryFilter === "ALL" || itemCat === state.categoryFilter;
-
-      return matchKw && matchCat;
+      if (!kw) return true;
+      return (
+        String(item.name || "")
+          .toLowerCase()
+          .includes(kw) ||
+        String(item.code || "")
+          .toLowerCase()
+          .includes(kw) ||
+        getItemCategoryName(item).toLowerCase().includes(kw)
+      );
     })
     .map((item, idx) => {
       const ordered = roundQty(item.orderedBaseQty);
@@ -577,20 +932,29 @@ function getPendingEntries() {
     const units = getItemUnits(item);
     const activeUnit = units[draft.unitIndex || 0] || units[0];
     const factor = Math.max(roundQty(activeUnit.factor || 1), 0.0001);
-    const unitPrice = state.activeMode === "RECEIVE" ? parseValidPrice(draft.unitPrice) : 0;
-    const lineTotal = state.activeMode === "RECEIVE" ? roundQty(qty * unitPrice) : 0;
+    const unitPrice =
+      state.activeMode === "RECEIVE" ? parseValidPrice(draft.unitPrice) : 0;
+    const lineTotal =
+      state.activeMode === "RECEIVE" ? roundQty(qty * unitPrice) : 0;
 
-    const deptOverride = resolveOverrideDepartment(item);
+    const deptName = String(item.department || "").trim();
+    const deptCode = normalizeDeptKey(item.deptCode || deptName);
     const costResolved = resolveItemCostGroup(item, draft);
     const itemGroup = getItemCategoryName(item);
+    const selectedVendor =
+      state.activeMode === "RECEIVE"
+        ? getCardSelectedVendor(item, draft)
+        : null;
 
     entries.push({
       code: item.code,
       name: item.name,
-      department: deptOverride.department,
-      deptCode: deptOverride.deptCode,
+      department: deptName,
+      deptCode,
       costGroupCode: costResolved.code,
       costGroupName: costResolved.name,
+      supplierCode: selectedVendor ? selectedVendor.code : "",
+      supplierName: selectedVendor ? selectedVendor.name : "",
       itemGroup,
       category: itemGroup,
       baseUnit: item.baseUnit || "",
@@ -601,7 +965,7 @@ function getPendingEntries() {
       unitPrice,
       lineTotal,
       mode: state.activeMode.toLowerCase(),
-      orderDate: state.date
+      orderDate: state.date,
     });
   }
 
@@ -614,7 +978,7 @@ function openDraftsPreviewModal() {
   if (pending.length === 0) {
     showModal(
       `Danh sách nháp (${modeLabel})`,
-      `Chưa có mặt hàng nào được nhập số lượng cho ngày ${state.date}.`
+      `Chưa có mặt hàng nào được nhập số lượng cho ngày ${state.date}.`,
     );
     return;
   }
@@ -622,22 +986,91 @@ function openDraftsPreviewModal() {
   const lines = pending.map((e, idx) => {
     const unitPart = `${formatQty(e.qty)} ${e.unitLabel}`;
     const convPart =
-      e.factor !== 1 && e.baseUnit ? ` → ${formatQty(e.convertedQty)} ${e.baseUnit}` : "";
+      e.factor !== 1 && e.baseUnit
+        ? ` → ${formatQty(e.convertedQty)} ${e.baseUnit}`
+        : "";
     const totalPart = e.lineTotal > 0 ? ` | TT: ${formatQty(e.lineTotal)}` : "";
+    const nccPart = e.supplierName ? ` | NCC: ${e.supplierName}` : "";
     const cpLabel = e.costGroupCode
-      ? (e.costGroupName && e.costGroupName !== e.costGroupCode
-          ? `${e.costGroupName} (${e.costGroupCode})`
-          : e.costGroupCode)
+      ? e.costGroupName && e.costGroupName !== e.costGroupCode
+        ? `${e.costGroupName} (${e.costGroupCode})`
+        : e.costGroupCode
       : "";
-    const metaPart = [e.deptCode || e.department, cpLabel].filter(Boolean).join(" / ");
-    return `${idx + 1}. ${e.name} (${e.code}): ${unitPart}${convPart}${totalPart}${metaPart ? ` [${metaPart}]` : ""}`;
+    return `${idx + 1}. ${e.name} (${e.code}): ${unitPart}${convPart}${totalPart}${nccPart}${cpLabel ? ` [${cpLabel}]` : ""}`;
   });
 
   showModal(
     `Món nháp ${modeLabel} (${pending.length} món)`,
     `Ngày: ${state.date}`,
-    lines.join("\n")
+    lines.join("\n"),
   );
+}
+
+function isZaloWebView() {
+  return /Zalo|ZaloWebView/i.test(navigator.userAgent || "");
+}
+
+function syncBottomSearchOffset() {
+  if (!el.bottomSearchBar) return;
+  const isSummary = state.activeMode === "SUMMARY";
+  el.bottomSearchBar.classList.toggle("hidden", isSummary);
+  if (isSummary) {
+    document.documentElement.style.setProperty("--bottom-search-h", "0px");
+    document.documentElement.style.setProperty("--bottom-offset", "0px");
+    if (el.appFooter) {
+      el.appFooter.style.transform = "translate3d(0, 0, 0)";
+    }
+    return;
+  }
+
+  let keyboardShift = 0;
+  const vv = window.visualViewport;
+  const activeEl = document.activeElement;
+  const isEditing = Boolean(
+    activeEl && activeEl.matches && activeEl.matches("input, select, textarea"),
+  );
+
+  if (!isZaloWebView() && vv && isEditing) {
+    const layoutHeight =
+      window.innerHeight || document.documentElement.clientHeight || vv.height;
+    const visualBottomGap = Math.round(
+      layoutHeight - (vv.height + vv.offsetTop),
+    );
+    if (visualBottomGap > 60) {
+      keyboardShift = visualBottomGap;
+    }
+  }
+
+  const footerHeight =
+    el.appFooter && !el.appFooter.classList.contains("hidden")
+      ? Math.round(el.appFooter.getBoundingClientRect().height)
+      : 0;
+  const searchBarHeight = Math.round(
+    el.bottomSearchBar.getBoundingClientRect().height,
+  );
+
+  document.documentElement.style.setProperty("--footer-h", `${footerHeight}px`);
+  document.documentElement.style.setProperty(
+    "--bottom-search-h",
+    `${searchBarHeight}px`,
+  );
+  document.documentElement.style.setProperty(
+    "--bottom-offset",
+    `${keyboardShift}px`,
+  );
+
+  if (el.appFooter && !el.appFooter.classList.contains("hidden")) {
+    el.appFooter.style.transform = `translate3d(0, ${-keyboardShift}px, 0)`;
+  }
+  el.bottomSearchBar.style.transform = `translate3d(0, ${-keyboardShift}px, 0)`;
+}
+
+function scheduleViewportSync() {
+  if (rafViewportId !== null) return;
+  rafViewportId = window.requestAnimationFrame(() => {
+    rafViewportId = null;
+    syncBottomSearchOffset();
+  });
 }
 
 function updateStatusCountersAndFooter() {
@@ -665,7 +1098,9 @@ function updateStatusCountersAndFooter() {
   } else {
     const scopeItems = getScopeItems();
     const totalAll = scopeItems.length;
-    const totalDone = scopeItems.filter((i) => isItemDone(i, state.activeMode)).length;
+    const totalDone = scopeItems.filter((i) =>
+      isItemDone(i, state.activeMode),
+    ).length;
     const totalPending = totalAll - totalDone;
     const totalDrafting = scopeItems.filter((i) => {
       const draft = state.drafts[getDraftKey(i.code, state.activeMode)];
@@ -697,14 +1132,19 @@ function updateStatusCountersAndFooter() {
 
   const pending = getPendingEntries();
   el.draftCountText.textContent = String(pending.length);
-  el.clearDraftsBtn.classList.toggle("hidden", pending.length === 0 || state.submitting);
-  el.submitBtn.disabled = pending.length === 0 || state.submitting || isSubmittingLock;
+  el.clearDraftsBtn.classList.toggle(
+    "hidden",
+    pending.length === 0 || state.submitting,
+  );
+  el.submitBtn.disabled =
+    pending.length === 0 || state.submitting || isSubmittingLock;
   el.submitBtn.textContent = state.submitting
     ? "Đang lưu..."
     : isReceive
       ? "Gửi Phiếu Nhận Hàng"
       : "Gửi Phiếu Báo Hàng";
   el.appFooter.classList.toggle("hidden", isSummary);
+  syncBottomSearchOffset();
 }
 
 function renderHeaderControls() {
@@ -712,10 +1152,9 @@ function renderHeaderControls() {
     el.dateSelect.value = state.date;
   }
 
-  el.filtersPanel.classList.toggle("hidden", state.filtersCollapsed);
-  el.toggleFiltersBtn.textContent = state.filtersCollapsed ? "▼ Bộ lọc" : "▲ Thu gọn";
   el.clearSearchBtn.classList.toggle("hidden", !state.searchQuery);
-  syncStaffClearButton();
+  syncStaffInputs();
+  syncItemGroupFilterButton();
 
   const isOrder = state.activeMode === "ORDER";
   const isReceive = state.activeMode === "RECEIVE";
@@ -728,150 +1167,75 @@ function renderHeaderControls() {
   el.tabSummary.classList.toggle("is-active", isSummary);
   el.tabSummary.setAttribute("aria-selected", String(isSummary));
 
-  if (el.costGroupRow) {
-    el.costGroupRow.classList.toggle("hidden", isSummary);
-  }
+  el.receiveSetupBar?.classList.toggle("hidden", !isReceive);
+  el.orderStaffBar?.classList.toggle("hidden", !isOrder);
 
-  el.supplierRow.classList.toggle("hidden", !isReceive);
-  if (!isReceive) {
-    closeVendorPicker();
+  if (isSummary) {
+    closePickerSheet();
   }
-  syncSupplierComboUI();
 
   el.viewEntries.classList.toggle("hidden", isSummary);
   el.viewSummary.classList.toggle("hidden", !isSummary);
 
-  const deptOptionMap = new Map();
-  (Array.isArray(state.departments) ? state.departments : []).forEach((d) => {
-    if (d && typeof d === "object") {
-      const code = normalizeDeptKey(d.code || d.name || "");
-      const name = String(d.name || d.code || "").trim();
-      if (code && name && !deptOptionMap.has(name)) {
-        deptOptionMap.set(name, name);
-      }
-    } else {
-      const name = String(d ?? "").trim();
-      if (name && name !== "[object Object]" && !deptOptionMap.has(name)) {
-        deptOptionMap.set(name, name);
-      }
-    }
-  });
-  state.items.forEach((i) => {
-    const d = String(i.department ?? "").trim();
-    if (d && !deptOptionMap.has(d)) {
-      deptOptionMap.set(d, d);
-    }
-  });
-
-  const deptList = Array.from(deptOptionMap.values()).sort((a, b) =>
-    String(a).localeCompare(String(b), "vi")
-  );
-  if (state.deptFilter !== "ALL" && !deptOptionMap.has(state.deptFilter)) {
-    state.deptFilter = "ALL";
-  }
-  el.deptSelect.innerHTML =
-    `<option value="ALL">Tất cả bộ phận</option>` +
-    deptList
-      .map(
-        (d) =>
-          `<option value="${escapeHtml(d)}"${d === state.deptFilter ? " selected" : ""}>${escapeHtml(d)}</option>`
-      )
-      .join("");
-
-  if (el.costGroupSelect) {
-    const activeDeptKey = state.deptFilter === "ALL" ? "" : normalizeDeptKey(state.deptFilter);
-    const costGroupMap = new Map();
-
-    (Array.isArray(state.costGroups) ? state.costGroups : []).forEach((cg) => {
-      if (!cg || typeof cg !== "object") return;
-      const cgDeptKey = normalizeDeptKey(cg.deptCode || cg.department || "");
-      if (activeDeptKey && cgDeptKey && cgDeptKey !== activeDeptKey) return;
-      const code = String(cg.code || "").trim().toUpperCase();
-      if (!code) return;
-      const name = String(cg.name || "").trim() || code;
-      if (!costGroupMap.has(code)) {
-        costGroupMap.set(code, { code, name });
-      }
-    });
-
-    const sortedCostGroups = Array.from(costGroupMap.values()).sort((a, b) =>
-      String(a.name).localeCompare(String(b.name), "vi")
-    );
-    const currentFilterCode = String(state.costGroupFilter || "ALL").trim().toUpperCase();
-    if (
-      currentFilterCode !== "ALL" &&
-      !sortedCostGroups.some((c) => c.code === currentFilterCode)
-    ) {
-      state.costGroupFilter = "ALL";
-    }
-
-    el.costGroupSelect.innerHTML =
-      `<option value="ALL">Nhóm chi phí mặc định (Tất cả)</option>` +
-      sortedCostGroups
-        .map(
-          (cg) =>
-            `<option value="${escapeHtml(cg.code)}"${
-              cg.code === state.costGroupFilter ? " selected" : ""
-            }>${escapeHtml(cg.name)}</option>`
-        )
-        .join("");
-  }
-
-  const cats = Array.from(
-    new Set(
-      getDeptItems()
-        .map((i) => getItemCategoryName(i))
-        .filter(Boolean)
-    )
-  ).sort((a, b) => String(a).localeCompare(String(b), "vi"));
-  if (state.categoryFilter !== "ALL" && !cats.includes(state.categoryFilter)) {
-    state.categoryFilter = "ALL";
-  }
-  el.categorySelect.innerHTML =
-    `<option value="ALL">Tất cả nhóm hàng</option>` +
-    cats
-      .map(
-        (c) =>
-          `<option value="${escapeHtml(c)}"${c === state.categoryFilter ? " selected" : ""}>${escapeHtml(c)}</option>`
-      )
-      .join("");
-
-  if (vendorPickerOpen) {
-    renderVendorPickerList();
+  if (pickerOpen) {
+    renderPickerList();
   }
 
   updateStatusCountersAndFooter();
 }
 
-function renderCardCostGroupSelect(item, draft) {
+function renderCardVendorPickerBtn(item, draft) {
+  if (state.vendors.length === 0) return "";
+  const selected = getCardSelectedVendor(item, draft);
+  const label = selected ? buildVendorShortTitle(selected) : "Chọn NCC...";
+
+  return `
+    <button
+      type="button"
+      class="card-vendor-btn${selected ? " has-vendor" : ""}"
+      data-action="pick-vendor"
+      data-code="${escapeHtml(item.code)}"
+      aria-label="Chọn nhà cung cấp cho ${escapeHtml(item.name)}"
+    >
+      <span class="card-vendor-label">${escapeHtml(label)}</span>
+      <span class="card-vendor-caret">▾</span>
+    </button>
+  `;
+}
+
+function renderCardCostGroupBtn(item, draft) {
   const options = getCostGroupOptionsForItem(item);
   if (options.length === 0) return "";
 
-  const selectedCode = String((draft && draft.costGroupCode) || "").trim().toUpperCase();
-  const headerCode =
-    state.costGroupFilter && state.costGroupFilter !== "ALL"
-      ? String(state.costGroupFilter).trim().toUpperCase()
-      : "";
-  const defaultCode = headerCode || String(item.costGroupCode || "").trim().toUpperCase();
-  const defaultLabel = defaultCode ? findCostGroupByCode(defaultCode).name : "Chưa chọn";
+  const resolved = resolveItemCostGroup(item, draft);
+  const selectedCode = String(
+    (draft && draft.costGroupCode) || resolved.code || "",
+  )
+    .trim()
+    .toUpperCase();
+  const foundOpt = selectedCode
+    ? options.find((o) => o.code === selectedCode)
+    : null;
+  const label = foundOpt ? foundOpt.name : selectedCode || "-- Nhóm chi phí --";
 
-  const optionHtml =
-    `<option value="">Mặc định: ${escapeHtml(defaultLabel)}</option>` +
-    options
-      .map(
-        (opt) =>
-          `<option value="${escapeHtml(opt.code)}"${
-            opt.code === selectedCode ? " selected" : ""
-          }>${escapeHtml(opt.name)}</option>`
-      )
-      .join("");
-
-  return `<select class="card-cost-select" data-action="card-cost" data-code="${escapeHtml(item.code)}" aria-label="Nhóm chi phí cho ${escapeHtml(item.name)}">${optionHtml}</select>`;
+  return `
+    <button
+      type="button"
+      class="card-cost-btn${selectedCode ? " has-cost" : ""}"
+      data-action="pick-cost"
+      data-code="${escapeHtml(item.code)}"
+      aria-label="Chọn nhóm chi phí cho ${escapeHtml(item.name)}"
+    >
+      <span class="card-vendor-label">${escapeHtml(label)}</span>
+      <span class="card-vendor-caret">▾</span>
+    </button>
+  `;
 }
 
 function renderEntriesView() {
   if (state.loading) {
     el.listContainer.innerHTML = `<div class="state-box">${escapeHtml(state.statusText)}</div>`;
+    scheduleViewportSync();
     return;
   }
 
@@ -885,12 +1249,14 @@ function renderEntriesView() {
     `;
     const retryBtn = document.getElementById("inlineRetryBtn");
     if (retryBtn) retryBtn.addEventListener("click", () => loadData(true));
+    scheduleViewportSync();
     return;
   }
 
   const items = getFilteredItems();
   if (items.length === 0) {
     el.listContainer.innerHTML = `<div class="state-box">Không tìm thấy mặt hàng phù hợp.</div>`;
+    scheduleViewportSync();
     return;
   }
 
@@ -904,7 +1270,10 @@ function renderEntriesView() {
         qty: "",
         unitIndex: getDefaultUnitIndex(item, state.activeMode),
         unitPrice: getDefaultPriceText(item),
-        costGroupCode: ""
+        costGroupCode: "",
+        supplierKey: "",
+        supplierCode: "",
+        supplierName: "",
       };
       const activeUnit = units[draft.unitIndex] || units[0];
       const validQty = parseValidQty(draft.qty);
@@ -913,7 +1282,8 @@ function renderEntriesView() {
       const convertedQty = hasDraft ? roundQty(validQty * factor) : 0;
       const showConvert = hasDraft && factor !== 1;
       const priceVal = parseValidPrice(draft.unitPrice);
-      const lineTotal = hasDraft && priceVal > 0 ? roundQty(validQty * priceVal) : 0;
+      const lineTotal =
+        hasDraft && priceVal > 0 ? roundQty(validQty * priceVal) : 0;
 
       const ordered = roundQty(item.orderedBaseQty);
       const received = roundQty(item.receivedBaseQty);
@@ -950,8 +1320,8 @@ function renderEntriesView() {
                 .map(
                   (u, idx) =>
                     `<option value="${idx}"${idx === Number(draft.unitIndex || 0) ? " selected" : ""}>${escapeHtml(
-                      u.label
-                    )}${!u.isBase ? ` (×${escapeHtml(formatQty(u.factor))})` : ""}</option>`
+                      u.label,
+                    )}${!u.isBase ? ` (×${escapeHtml(formatQty(u.factor))})` : ""}</option>`,
                 )
                 .join("")}
             </select>`
@@ -981,7 +1351,10 @@ function renderEntriesView() {
           ? `<div class="convert-hint" data-total-code="${escapeHtml(item.code)}">Thành tiền: ${escapeHtml(formatQty(lineTotal))}</div>`
           : `<div class="convert-hint hidden" data-total-code="${escapeHtml(item.code)}"></div>`;
 
-      const cardCostSelect = renderCardCostGroupSelect(item, draft);
+      const cardVendorBtn = isReceive
+        ? renderCardVendorPickerBtn(item, draft)
+        : "";
+      const cardCostBtn = isReceive ? renderCardCostGroupBtn(item, draft) : "";
 
       return `
         <article class="item-card${hasDraft ? " drafted" : ""}" data-card-code="${escapeHtml(item.code)}">
@@ -996,10 +1369,16 @@ function renderEntriesView() {
                 ${receivedBadge}
               </div>
               <div class="item-name">${escapeHtml(item.name)}</div>
-              <div class="item-sub-row">
-                <span class="item-sub">${escapeHtml(item.department || "Chưa phân bộ phận")}</span>
-                ${cardCostSelect}
-              </div>
+              ${
+                isReceive && (cardVendorBtn || cardCostBtn)
+                  ? `<div class="item-sub-row">
+                      ${cardVendorBtn}
+                      ${cardCostBtn}
+                    </div>`
+                  : item.department
+                    ? `<div class="item-sub">${escapeHtml(item.department)}</div>`
+                    : ""
+              }
             </div>
             <div class="qty-box">
               <input
@@ -1026,6 +1405,8 @@ function renderEntriesView() {
       `;
     })
     .join("");
+
+  scheduleViewportSync();
 }
 
 function renderSummaryView() {
@@ -1052,11 +1433,13 @@ function renderSummaryView() {
 
   if (state.loading) {
     el.summaryContainer.innerHTML = `<div class="state-box">${escapeHtml(state.statusText)}</div>`;
+    scheduleViewportSync();
     return;
   }
 
   if (items.length === 0) {
-    el.summaryContainer.innerHTML = `<div class="state-box">Không có mặt hàng phát sinh báo/nhận phù hợp với bộ lọc.</div>`;
+    el.summaryContainer.innerHTML = `<div class="state-box">Không có mặt hàng phát sinh báo/nhận phù hợp với tìm kiếm.</div>`;
+    scheduleViewportSync();
     return;
   }
 
@@ -1068,7 +1451,8 @@ function renderSummaryView() {
       const recVal = Number(item.receivedValue) || 0;
       const lastPrice = Number(item.lastUnitPrice) || 0;
       const diff = roundQty(received - ordered);
-      const diffClass = diff < 0 ? "text-danger" : diff > 0 ? "text-primary" : "text-muted";
+      const diffClass =
+        diff < 0 ? "text-danger" : diff > 0 ? "text-primary" : "text-muted";
       const statusBadge =
         received > 0 && diff >= 0
           ? `<span class="badge-done">Đã nhận đủ</span>`
@@ -1115,6 +1499,8 @@ function renderSummaryView() {
       `;
     })
     .join("");
+
+  scheduleViewportSync();
 }
 
 function render() {
@@ -1124,7 +1510,9 @@ function render() {
 }
 
 function syncCardLiveState(code) {
-  const card = el.listContainer.querySelector(`[data-card-code="${CSS.escape(code)}"]`);
+  const card = el.listContainer.querySelector(
+    `[data-card-code="${CSS.escape(code)}"]`,
+  );
   if (!card) return;
   const item = state.items.find((i) => i.code === code);
   if (!item) return;
@@ -1134,7 +1522,7 @@ function syncCardLiveState(code) {
     qty: "",
     unitIndex: getDefaultUnitIndex(item, state.activeMode),
     unitPrice: getDefaultPriceText(item),
-    costGroupCode: ""
+    costGroupCode: "",
   };
   const activeUnit = units[draft.unitIndex] || units[0];
   const validQty = parseValidQty(draft.qty);
@@ -1143,20 +1531,26 @@ function syncCardLiveState(code) {
   const convertedQty = hasDraft ? roundQty(validQty * factor) : 0;
   const showConvert = hasDraft && factor !== 1;
   const priceVal = parseValidPrice(draft.unitPrice);
-  const lineTotal = state.activeMode === "RECEIVE" && hasDraft && priceVal > 0
-    ? roundQty(validQty * priceVal)
-    : 0;
+  const lineTotal =
+    state.activeMode === "RECEIVE" && hasDraft && priceVal > 0
+      ? roundQty(validQty * priceVal)
+      : 0;
 
   card.classList.toggle("drafted", hasDraft);
-  const convertEl = card.querySelector(`[data-convert-code="${CSS.escape(code)}"]`);
+  const convertEl = card.querySelector(
+    `[data-convert-code="${CSS.escape(code)}"]`,
+  );
   if (convertEl) {
-    convertEl.textContent = showConvert ? `Quy đổi: ${formatQty(convertedQty)} ${item.baseUnit}` : "";
+    convertEl.textContent = showConvert
+      ? `Quy đổi: ${escapeHtml(formatQty(convertedQty))} ${item.baseUnit}`
+      : "";
     convertEl.classList.toggle("hidden", !showConvert);
   }
 
   const totalEl = card.querySelector(`[data-total-code="${CSS.escape(code)}"]`);
   if (totalEl) {
-    totalEl.textContent = lineTotal > 0 ? `Thành tiền: ${formatQty(lineTotal)}` : "";
+    totalEl.textContent =
+      lineTotal > 0 ? `Thành tiền: ${escapeHtml(formatQty(lineTotal))}` : "";
     totalEl.classList.toggle("hidden", lineTotal <= 0);
   }
 }
@@ -1170,17 +1564,18 @@ async function loadData(forceRefresh = false) {
   render();
 
   try {
-    const res = await callGas("getDailyOrderReceiveData", [state.date, Boolean(forceRefresh)]);
+    const res = await callGas("getDailyOrderReceiveData", [
+      state.date,
+      Boolean(forceRefresh),
+    ]);
     if (!res || res.ok === false) {
       state.errorMsg = (res && res.error) || "Dữ liệu trả về không hợp lệ.";
       state.items = [];
       state.vendors = [];
-      state.departments = [];
       state.costGroups = [];
     } else {
       state.date = res.date || state.date;
       state.items = Array.isArray(res.items) ? res.items : [];
-      state.departments = Array.isArray(res.departments) ? res.departments : [];
       state.costGroups = Array.isArray(res.costGroups) ? res.costGroups : [];
       const rawVendors = Array.isArray(res.vendors) ? res.vendors : [];
       state.vendors = rawVendors.map((v, idx) => ({
@@ -1189,11 +1584,13 @@ async function loadData(forceRefresh = false) {
         group: String(v.group || "").trim(),
         department: String(v.department || "").trim(),
         note: String(v.note || "").trim(),
-        _key: buildVendorKey(v, idx)
+        _key: buildVendorKey(v, idx),
       }));
-      if (state.supplierKey && !state.vendors.some((v) => v._key === state.supplierKey)) {
-        state.supplierKey = "";
-        state.supplierKeyword = "";
+      if (
+        state.lastVendorKey &&
+        !state.vendors.some((v) => v._key === state.lastVendorKey)
+      ) {
+        state.lastVendorKey = "";
       }
     }
   } catch (err) {
@@ -1205,36 +1602,47 @@ async function loadData(forceRefresh = false) {
 }
 
 async function handleSubmit() {
-  if (state.activeMode === "SUMMARY" || state.submitting || isSubmittingLock) return;
-
-  const cleanStaff = String(el.staffNameInput.value || "").trim();
-  if (!cleanStaff) {
-    autoCollapsedByScroll = false;
-    ignoreScrollUntil = Date.now() + 350;
-    state.filtersCollapsed = false;
-    renderHeaderControls();
-    el.staffNameInput.classList.add("input-error");
-    el.staffNameInput.focus();
-    showModal("Thiếu thông tin", "Vui lòng nhập Tên người thực hiện trước khi gửi phiếu.");
+  if (state.activeMode === "SUMMARY" || state.submitting || isSubmittingLock)
     return;
-  }
 
-  const selectedVendor = getSelectedVendor();
-  if (state.activeMode === "RECEIVE" && state.vendors.length > 0 && !selectedVendor) {
-    renderHeaderControls();
-    el.supplierComboInput.classList.add("input-error");
-    el.supplierComboInput.focus();
-    showModal("Thiếu nhà cung cấp", "Vui lòng chọn Người bán / Nhà cung cấp từ danh sách trước khi gửi phiếu Nhận Hàng.");
+  const activeStaffInput =
+    state.activeMode === "RECEIVE" ? el.staffNameInput : el.orderStaffInput;
+  const cleanStaff = String(
+    (activeStaffInput && activeStaffInput.value) || state.staffName || "",
+  ).trim();
+  if (!cleanStaff) {
+    if (activeStaffInput) {
+      activeStaffInput.classList.add("input-error");
+      activeStaffInput.focus();
+    }
+    showModal(
+      "Thiếu thông tin",
+      "Vui lòng nhập Tên người thực hiện trước khi gửi phiếu.",
+    );
     return;
   }
 
   const pending = getPendingEntries();
   if (pending.length === 0) return;
 
+  if (state.activeMode === "RECEIVE" && state.vendors.length > 0) {
+    const missingVendorEntry = pending.find(
+      (e) => !e.supplierName && !e.supplierCode,
+    );
+    if (missingVendorEntry) {
+      openPickerSheet("vendor", missingVendorEntry.code);
+      showModal(
+        "Thiếu nhà cung cấp",
+        `Vui lòng chọn Nhà cung cấp cho món "${missingVendorEntry.name}" (${missingVendorEntry.code}).`,
+      );
+      return;
+    }
+  }
+
   isSubmittingLock = true;
-  el.staffNameInput.classList.remove("input-error");
-  el.supplierComboInput.classList.remove("input-error");
-  state.staffName = cleanStaff;
+  el.staffNameInput?.classList.remove("input-error");
+  el.orderStaffInput?.classList.remove("input-error");
+  setStaffNameValue(cleanStaff);
   try {
     localStorage.setItem("nh_staff_name", cleanStaff);
   } catch (_e) {}
@@ -1242,21 +1650,30 @@ async function handleSubmit() {
   state.submitting = true;
   updateStatusCountersAndFooter();
 
-  const overrideCostGroup =
-    state.costGroupFilter && state.costGroupFilter !== "ALL"
-      ? String(state.costGroupFilter).trim().toUpperCase()
-      : "";
+  const distinctSuppliers = Array.from(
+    new Set(
+      pending
+        .map((e) => String(e.supplierName || e.supplierCode || "").trim())
+        .filter(Boolean),
+    ),
+  );
+  const firstEntryWithVendor = pending.find(
+    (e) => e.supplierName || e.supplierCode,
+  );
 
   const payload = {
     date: state.date,
     mode: state.activeMode.toLowerCase(),
     staffName: cleanStaff,
-    supplierCode: selectedVendor ? selectedVendor.code : "",
-    supplierName: selectedVendor ? selectedVendor.name : "",
-    departmentScope: state.deptFilter !== "ALL" ? state.deptFilter : "",
-    costGroupCode: overrideCostGroup,
+    supplierCode:
+      distinctSuppliers.length === 1 && firstEntryWithVendor
+        ? firstEntryWithVendor.supplierCode
+        : "",
+    supplierName: distinctSuppliers.length === 1 ? distinctSuppliers[0] : "",
+    departmentScope: "",
+    costGroupCode: "",
     orderDate: state.date,
-    entries: pending
+    entries: pending,
   };
 
   try {
@@ -1265,20 +1682,23 @@ async function handleSubmit() {
       const preview = pending
         .slice(0, 8)
         .map((e) => {
-          const totalPart = e.lineTotal > 0 ? ` (${formatQty(e.lineTotal)})` : "";
-          return `• ${e.name}: ${formatQty(e.convertedQty)} ${e.baseUnit}${totalPart}`;
+          const totalPart =
+            e.lineTotal > 0 ? ` (${formatQty(e.lineTotal)})` : "";
+          const nccPart = e.supplierName ? ` [${e.supplierName}]` : "";
+          return `• ${e.name}: ${formatQty(e.convertedQty)} ${e.baseUnit}${totalPart}${nccPart}`;
         })
         .join("\n");
-      const extra = pending.length > 8 ? `\n...và ${pending.length - 8} mặt hàng khác` : "";
-      const vendorNote =
-        state.activeMode === "RECEIVE" && selectedVendor
-          ? `\nNhà cung cấp: ${buildVendorLabel(selectedVendor)}`
+      const extra =
+        pending.length > 8 ? `\n...và ${pending.length - 8} mặt hàng khác` : "";
+      const vendorSummary =
+        state.activeMode === "RECEIVE" && distinctSuppliers.length > 0
+          ? `\nNhà cung cấp: ${distinctSuppliers.join(", ")}`
           : "";
 
       showModal(
         "Lưu phiếu thành công",
-        `Đã ghi ${res.savedCount || pending.length} dòng ngày ${state.date}.${vendorNote}`,
-        `Người thực hiện: ${cleanStaff}\n${preview}${extra}`
+        `Đã ghi ${res.savedCount || pending.length} dòng ngày ${state.date}.${vendorSummary}`,
+        `Người thực hiện: ${cleanStaff}\n${preview}${extra}`,
       );
 
       state.items.forEach((i) => {
@@ -1286,10 +1706,16 @@ async function handleSubmit() {
       });
       await loadData(true);
     } else {
-      showModal("Gửi phiếu thất bại", (res && res.message) || "Không thể lưu dữ liệu.");
+      showModal(
+        "Gửi phiếu thất bại",
+        (res && res.message) || "Không thể lưu dữ liệu.",
+      );
     }
   } catch (err) {
-    showModal("Lỗi kết nối máy chủ", err && err.message ? err.message : String(err));
+    showModal(
+      "Lỗi kết nối máy chủ",
+      err && err.message ? err.message : String(err),
+    );
   } finally {
     isSubmittingLock = false;
     state.submitting = false;
@@ -1298,28 +1724,28 @@ async function handleSubmit() {
 }
 
 function bindEvents() {
-  window.addEventListener(
-    "scroll",
-    () => {
-      if (vendorPickerOpen) closeVendorPicker();
-      const currentY = window.scrollY || document.scrollingElement?.scrollTop || 0;
-      const delta = currentY - lastScrollY;
-      lastScrollY = currentY;
+  window.addEventListener("resize", scheduleViewportSync);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", scheduleViewportSync);
+    window.visualViewport.addEventListener("scroll", scheduleViewportSync);
+  }
+  if (typeof ResizeObserver !== "undefined" && el.appFooter) {
+    const footerObserver = new ResizeObserver(() => scheduleViewportSync());
+    footerObserver.observe(el.appFooter);
+  }
 
-      if (Date.now() < ignoreScrollUntil) return;
+  document.addEventListener("focusin", (e) => {
+    const target = e.target;
+    if (target && target.matches("input, select, textarea")) {
+      syncBottomSearchOffset();
+      setTimeout(syncBottomSearchOffset, 150);
+      setTimeout(syncBottomSearchOffset, 350);
+    }
+  });
 
-      if (currentY > 140 && delta > 14 && !state.filtersCollapsed) {
-        state.filtersCollapsed = true;
-        autoCollapsedByScroll = true;
-        renderHeaderControls();
-      } else if (currentY < 30 && autoCollapsedByScroll && state.filtersCollapsed) {
-        state.filtersCollapsed = false;
-        autoCollapsedByScroll = false;
-        renderHeaderControls();
-      }
-    },
-    { passive: true }
-  );
+  document.addEventListener("focusout", () => {
+    setTimeout(syncBottomSearchOffset, 120);
+  });
 
   el.dateSelect.addEventListener("change", () => {
     if (!el.dateSelect.value) return;
@@ -1338,14 +1764,6 @@ function bindEvents() {
   });
 
   el.refreshBtn.addEventListener("click", () => loadData(true));
-
-  el.toggleFiltersBtn.addEventListener("click", () => {
-    autoCollapsedByScroll = false;
-    ignoreScrollUntil = Date.now() + 350;
-    state.filtersCollapsed = !state.filtersCollapsed;
-    lastScrollY = window.scrollY || document.scrollingElement?.scrollTop || 0;
-    renderHeaderControls();
-  });
 
   el.tabOrder.addEventListener("click", () => {
     state.activeMode = "ORDER";
@@ -1367,105 +1785,51 @@ function bindEvents() {
     render();
   });
 
-  el.staffNameInput.addEventListener("input", () => {
-    state.staffName = el.staffNameInput.value;
-    if (state.staffName.trim()) {
-      el.staffNameInput.classList.remove("input-error");
-    }
-    syncStaffClearButton();
+  el.staffNameInput?.addEventListener("input", () => {
+    setStaffNameValue(el.staffNameInput.value);
   });
 
-  if (el.clearStaffBtn) {
-    el.clearStaffBtn.addEventListener("click", () => {
-      state.staffName = "";
-      el.staffNameInput.value = "";
-      el.staffNameInput.classList.remove("input-error");
-      syncStaffClearButton();
-      el.staffNameInput.focus();
-    });
-  }
-
-  el.deptSelect.addEventListener("change", () => {
-    state.deptFilter = el.deptSelect.value;
-    state.costGroupFilter = "ALL";
-    state.categoryFilter = "ALL";
-    render();
+  el.orderStaffInput?.addEventListener("input", () => {
+    setStaffNameValue(el.orderStaffInput.value);
   });
 
-  if (el.costGroupSelect) {
-    el.costGroupSelect.addEventListener("change", () => {
-      state.costGroupFilter = el.costGroupSelect.value;
-      render();
-    });
-  }
-
-  el.categorySelect.addEventListener("change", () => {
-    state.categoryFilter = el.categorySelect.value;
-    render();
+  el.clearOrderStaffBtn?.addEventListener("click", () => {
+    setStaffNameValue("");
+    el.orderStaffInput?.focus();
   });
 
-  if (el.supplierComboInput) {
-    el.supplierComboInput.addEventListener("focus", () => {
-      openVendorPicker();
-    });
+  el.clearReceiveStaffBtn?.addEventListener("click", () => {
+    setStaffNameValue("");
+    el.staffNameInput?.focus();
+  });
 
-    el.supplierComboInput.addEventListener("input", () => {
-      const val = el.supplierComboInput.value;
-      state.supplierKeyword = val;
-      const selected = getSelectedVendor();
-      if (!selected || buildVendorShortTitle(selected) !== val.trim()) {
-        state.supplierKey = "";
-      }
-      el.supplierComboInput.classList.remove("input-error");
-      syncSupplierComboUI();
-      if (!vendorPickerOpen) {
-        openVendorPicker();
-      } else {
-        renderVendorPickerList();
-      }
-    });
-  }
-
-  if (el.vendorToggleBtn) {
-    el.vendorToggleBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (vendorPickerOpen) {
-        closeVendorPicker();
-      } else {
-        state.supplierKeyword = "";
-        if (!getSelectedVendor() && el.supplierComboInput) {
-          el.supplierComboInput.value = "";
-        }
-        syncSupplierComboUI();
-        openVendorPicker();
-      }
-    });
-  }
-
-  if (el.clearSupplierBtn) {
-    el.clearSupplierBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      selectVendorByKey("");
-      if (el.supplierComboInput) {
-        el.supplierComboInput.focus();
-      }
+  if (el.vendorSheetSearchInput) {
+    el.vendorSheetSearchInput.addEventListener("input", () => {
+      state.sheetSearchKeyword = el.vendorSheetSearchInput.value;
+      renderPickerList();
     });
   }
 
   if (el.vendorPickerList) {
     el.vendorPickerList.addEventListener("click", (e) => {
-      const btn = e.target.closest("button[data-vendor-key]");
+      const btn = e.target.closest("button[data-pick-value]");
       if (!btn) return;
-      selectVendorByKey(btn.getAttribute("data-vendor-key") || "");
+      applyPickedValue(btn.getAttribute("data-pick-value") ?? "");
     });
   }
 
   if (el.vendorCloseBtn) {
-    el.vendorCloseBtn.addEventListener("click", closeVendorPicker);
+    el.vendorCloseBtn.addEventListener("click", closePickerSheet);
   }
 
   if (el.vendorBackdrop) {
-    el.vendorBackdrop.addEventListener("click", closeVendorPicker);
+    el.vendorBackdrop.addEventListener("click", closePickerSheet);
+  }
+
+  if (el.itemGroupPickerBtn) {
+    el.itemGroupPickerBtn.addEventListener("click", () => {
+      openPickerSheet("item_group");
+    });
   }
 
   el.searchInput.addEventListener("input", () => {
@@ -1504,6 +1868,20 @@ function bindEvents() {
   }
 
   el.listContainer.addEventListener("click", (e) => {
+    const vendorBtn = e.target.closest("button[data-action='pick-vendor']");
+    if (vendorBtn) {
+      const code = vendorBtn.getAttribute("data-code");
+      if (code) openPickerSheet("vendor", code);
+      return;
+    }
+
+    const costBtn = e.target.closest("button[data-action='pick-cost']");
+    if (costBtn) {
+      const code = costBtn.getAttribute("data-code");
+      if (code) openPickerSheet("cost", code);
+      return;
+    }
+
     const btn = e.target.closest("button[data-action='fill-pending']");
     if (!btn) return;
     const code = btn.getAttribute("data-code");
@@ -1525,7 +1903,10 @@ function bindEvents() {
       qty: formatQty(pendingBase),
       unitIndex,
       unitPrice: cur.unitPrice ?? getDefaultPriceText(item),
-      costGroupCode: cur.costGroupCode ?? ""
+      costGroupCode: cur.costGroupCode ?? "",
+      supplierKey: cur.supplierKey ?? "",
+      supplierCode: cur.supplierCode ?? "",
+      supplierName: cur.supplierName ?? "",
     };
 
     renderEntriesView();
@@ -1546,7 +1927,10 @@ function bindEvents() {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
       unitPrice: item ? getDefaultPriceText(item) : "",
-      costGroupCode: ""
+      costGroupCode: "",
+      supplierKey: "",
+      supplierCode: "",
+      supplierName: "",
     };
 
     if (action === "qty") {
@@ -1568,6 +1952,7 @@ function bindEvents() {
     const target = e.target;
     if (!target) return;
     const action = target.getAttribute("data-action");
+    if (action !== "unit") return;
     const code = target.getAttribute("data-code");
     if (!code) return;
 
@@ -1577,17 +1962,15 @@ function bindEvents() {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
       unitPrice: item ? getDefaultPriceText(item) : "",
-      costGroupCode: ""
+      costGroupCode: "",
+      supplierKey: "",
+      supplierCode: "",
+      supplierName: "",
     };
 
-    if (action === "unit") {
-      state.drafts[key] = { ...cur, unitIndex: parseInt(target.value, 10) || 0 };
-      syncCardLiveState(code);
-      updateStatusCountersAndFooter();
-    } else if (action === "card-cost") {
-      state.drafts[key] = { ...cur, costGroupCode: String(target.value || "").trim().toUpperCase() };
-      updateStatusCountersAndFooter();
-    }
+    state.drafts[key] = { ...cur, unitIndex: parseInt(target.value, 10) || 0 };
+    syncCardLiveState(code);
+    updateStatusCountersAndFooter();
   });
 
   if (el.previewDraftsBtn) {
@@ -1611,8 +1994,7 @@ function bindEvents() {
 try {
   const savedStaff = localStorage.getItem("nh_staff_name");
   if (savedStaff) {
-    state.staffName = savedStaff;
-    el.staffNameInput.value = savedStaff;
+    setStaffNameValue(savedStaff);
   }
 } catch (_e) {}
 

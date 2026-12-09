@@ -37,7 +37,39 @@ function round4(n) {
 }
 
 function toBool(val) {
-  return val === true || String(val || "").trim().toLowerCase() === "true";
+  if (val === true) return true;
+  if (val === false || val === null || val === undefined) return false;
+  if (typeof val === "number") return val !== 0;
+  const s = String(val).trim().toLowerCase();
+  if (s === "true" || s === "1" || s === "yes" || s === "active" || s === "hoạt động") {
+    return true;
+  }
+  if (s === "false" || s === "0" || s === "no" || s === "inactive" || s === "ngừng") {
+    return false;
+  }
+  return Boolean(val);
+}
+
+function parseCatalogStatus_(rawVal) {
+  if (rawVal === "" || rawVal === null || rawVal === undefined) {
+    return true;
+  }
+  return toBool(rawVal);
+}
+
+function parseTaxRate_(rawVal) {
+  if (rawVal === "" || rawVal === null || rawVal === undefined) return 0;
+  if (typeof rawVal === "string") {
+    const cleaned = rawVal.trim().replace("%", "").replace(",", ".");
+    if (!cleaned) return 0;
+    const num = Number(cleaned);
+    if (!isFinite(num) || num <= 0) return 0;
+    if (rawVal.includes("%") || num > 1) return round4(num / 100);
+    return round4(num);
+  }
+  const num = Number(rawVal);
+  if (!isFinite(num) || num <= 0) return 0;
+  return num > 1 ? round4(num / 100) : round4(num);
 }
 
 function dimNormCode_(val) {
@@ -109,6 +141,13 @@ function getHeaderIndexMap(sheet) {
   return map;
 }
 
+function getGroupColIdx_(hMap) {
+  if (!hMap) return undefined;
+  if (typeof hMap["Nhom_Hang"] === "number") return hMap["Nhom_Hang"];
+  if (typeof hMap["Nhom_Chi_Phi"] === "number") return hMap["Nhom_Chi_Phi"];
+  return undefined;
+}
+
 function readConfigMap(ss) {
   const book = ss || SpreadsheetApp.getActiveSpreadsheet();
   const sh = book.getSheetByName(SYNTHESIS_SHEETS.CONFIG);
@@ -131,26 +170,54 @@ function readCatalogList(ss) {
 
   const hMap = getHeaderIndexMap(sh);
   if (typeof hMap["Ma_Hang"] !== "number") return { list, map };
+  const groupColIdx = getGroupColIdx_(hMap);
 
   const rows = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
-  for (const r of rows) {
+  rows.forEach((r, idx) => {
     const code = String(r[hMap["Ma_Hang"]] ?? "").trim();
-    if (!code) continue;
+    if (!code) return;
     const rawPrice = typeof hMap["Don_Gia"] === "number" ? r[hMap["Don_Gia"]] : 0;
+    const itemGroup = typeof groupColIdx === "number" ? String(r[groupColIdx] ?? "").trim() : "";
+    const active = typeof hMap["Trang_Thai"] === "number"
+      ? parseCatalogStatus_(r[hMap["Trang_Thai"]])
+      : true;
+    const rawSort = typeof hMap["Thu_Tu"] === "number" ? r[hMap["Thu_Tu"]] : "";
+    const parsedSort = rawSort !== "" && rawSort !== null && isFinite(Number(rawSort))
+      ? Number(rawSort)
+      : idx + 1;
+
     const item = {
       code,
       name: typeof hMap["Ten_Hang"] === "number" ? String(r[hMap["Ten_Hang"]] ?? "").trim() : "",
-      costGroup: typeof hMap["Nhom_Chi_Phi"] === "number" ? String(r[hMap["Nhom_Chi_Phi"]] ?? "").trim() : "",
+      itemGroup,
+      costGroup: itemGroup,
       dept: typeof hMap["Bo_Phan"] === "number" ? String(r[hMap["Bo_Phan"]] ?? "").trim() : "",
       baseUnit: typeof hMap["DVT_Chuan"] === "number" ? String(r[hMap["DVT_Chuan"]] ?? "").trim() : "",
+      active,
+      sortOrder: parsedSort,
       fallbackPrice: rawPrice !== "" && rawPrice !== null && isFinite(Number(rawPrice)) ? round4(rawPrice) : 0
     };
     list.push(item);
     if (!map.has(code)) {
       map.set(code, item);
     }
-  }
+  });
   return { list, map };
+}
+
+function getCodeSortRank_(code, catalogByCode) {
+  const cat = catalogByCode.get(code);
+  if (cat && typeof cat.sortOrder === "number" && isFinite(cat.sortOrder)) {
+    return cat.sortOrder;
+  }
+  return Number.MAX_SAFE_INTEGER;
+}
+
+function compareCodesByCatalogOrder_(a, b, catalogByCode) {
+  const rankA = getCodeSortRank_(a, catalogByCode);
+  const rankB = getCodeSortRank_(b, catalogByCode);
+  if (rankA !== rankB) return rankA - rankB;
+  return String(a).localeCompare(String(b));
 }
 
 function writeRowsToSheet(ss, sheetName, headers, rows) {
@@ -164,9 +231,16 @@ function writeRowsToSheet(ss, sheetName, headers, rows) {
     if (periodIdx >= 0) {
       sh.getRange(2, periodIdx + 1, rows.length, 1).setNumberFormat("@");
     }
+    const voucherIdx = headers.findIndex((h) => h === "Ma_Phieu");
+    if (voucherIdx >= 0) {
+      sh.getRange(2, voucherIdx + 1, rows.length, 1).setNumberFormat("@");
+    }
     sh.getRange(2, 1, rows.length, headers.length).setValues(rows);
     if (periodIdx >= 0) {
       sh.getRange(2, periodIdx + 1, rows.length, 1).setNumberFormat("@");
+    }
+    if (voucherIdx >= 0) {
+      sh.getRange(2, voucherIdx + 1, rows.length, 1).setNumberFormat("@");
     }
   }
 }
@@ -386,7 +460,6 @@ function syncCatalogToSingleTargetSheet(targetSheet, catalogList, options = {}) 
   if (typeof hMap["Ma_Hang"] !== "number") return 0;
 
   const preserveExistingDept = options.preserveExistingDept !== false;
-  const preserveExistingOrder = options.preserveExistingOrder !== false;
   const lastRow = targetSheet.getLastRow();
   const lastCol = targetSheet.getLastColumn();
 
@@ -402,12 +475,17 @@ function syncCatalogToSingleTargetSheet(targetSheet, catalogList, options = {}) 
     }
   });
 
-  let nextSort = lastRow > 1 ? lastRow : 1;
   let processed = 0;
   const appendedRows = [];
 
-  for (const item of catalogList) {
+  catalogList.forEach((item, idx) => {
+    const groupValue = item.itemGroup || item.costGroup || "";
     const deptValue = item.dept || options.defaultDept || "";
+    const statusValue = typeof item.active === "boolean" ? item.active : true;
+    const priceValue = item.fallbackPrice > 0 ? item.fallbackPrice : "";
+    const sortValue = typeof item.sortOrder === "number" && isFinite(item.sortOrder)
+      ? item.sortOrder
+      : idx + 1;
     const mIdx = rowIndexInMatrix.get(item.code);
 
     if (typeof mIdx === "number") {
@@ -415,11 +493,11 @@ function syncCatalogToSingleTargetSheet(targetSheet, catalogList, options = {}) 
       if (typeof hMap["Ten_Hang"] === "number" && item.name) {
         r[hMap["Ten_Hang"]] = item.name;
       }
-      if (typeof hMap["Nhom_Chi_Phi"] === "number" && item.costGroup) {
-        r[hMap["Nhom_Chi_Phi"]] = item.costGroup;
+      if (typeof hMap["Nhom_Hang"] === "number" && groupValue) {
+        r[hMap["Nhom_Hang"]] = groupValue;
       }
-      if (typeof hMap["Nhom_Hang"] === "number" && item.costGroup) {
-        r[hMap["Nhom_Hang"]] = item.costGroup;
+      if (typeof hMap["Nhom_Chi_Phi"] === "number" && groupValue) {
+        r[hMap["Nhom_Chi_Phi"]] = groupValue;
       }
       if (typeof hMap["Bo_Phan"] === "number" && deptValue) {
         const curDept = String(r[hMap["Bo_Phan"]] ?? "").trim();
@@ -431,32 +509,30 @@ function syncCatalogToSingleTargetSheet(targetSheet, catalogList, options = {}) 
         r[hMap["DVT_Chuan"]] = item.baseUnit;
       }
       if (typeof hMap["Trang_Thai"] === "number") {
-        const curStatus = r[hMap["Trang_Thai"]];
-        if (curStatus === "" || curStatus === null) {
-          r[hMap["Trang_Thai"]] = true;
-        }
+        r[hMap["Trang_Thai"]] = statusValue;
       }
-      if (typeof hMap["Thu_Tu"] === "number" && !preserveExistingOrder) {
-        const curSort = r[hMap["Thu_Tu"]];
-        if (curSort === "" || curSort === null) {
-          r[hMap["Thu_Tu"]] = nextSort++;
-        }
+      if (typeof hMap["Thu_Tu"] === "number") {
+        r[hMap["Thu_Tu"]] = sortValue;
+      }
+      if (typeof hMap["Don_Gia"] === "number" && priceValue !== "") {
+        r[hMap["Don_Gia"]] = priceValue;
       }
       processed += 1;
     } else {
       const rowArr = new Array(lastCol).fill("");
       rowArr[hMap["Ma_Hang"]] = item.code;
       if (typeof hMap["Ten_Hang"] === "number") rowArr[hMap["Ten_Hang"]] = item.name;
-      if (typeof hMap["Nhom_Chi_Phi"] === "number") rowArr[hMap["Nhom_Chi_Phi"]] = item.costGroup;
-      if (typeof hMap["Nhom_Hang"] === "number") rowArr[hMap["Nhom_Hang"]] = item.costGroup;
+      if (typeof hMap["Nhom_Hang"] === "number") rowArr[hMap["Nhom_Hang"]] = groupValue;
+      if (typeof hMap["Nhom_Chi_Phi"] === "number") rowArr[hMap["Nhom_Chi_Phi"]] = groupValue;
       if (typeof hMap["Bo_Phan"] === "number" && deptValue) rowArr[hMap["Bo_Phan"]] = deptValue;
       if (typeof hMap["DVT_Chuan"] === "number") rowArr[hMap["DVT_Chuan"]] = item.baseUnit;
-      if (typeof hMap["Trang_Thai"] === "number") rowArr[hMap["Trang_Thai"]] = true;
-      if (typeof hMap["Thu_Tu"] === "number") rowArr[hMap["Thu_Tu"]] = nextSort++;
+      if (typeof hMap["Trang_Thai"] === "number") rowArr[hMap["Trang_Thai"]] = statusValue;
+      if (typeof hMap["Thu_Tu"] === "number") rowArr[hMap["Thu_Tu"]] = sortValue;
+      if (typeof hMap["Don_Gia"] === "number" && priceValue !== "") rowArr[hMap["Don_Gia"]] = priceValue;
       appendedRows.push(rowArr);
       processed += 1;
     }
-  }
+  });
 
   if (matrix.length > 0) {
     targetSheet.getRange(2, 1, matrix.length, lastCol).setValues(matrix);
@@ -476,8 +552,7 @@ function syncCatalogToSourcesInternal(ss, cfg, catalogList) {
     const buyCatSh = buySs.getSheetByName(buyCatName);
     if (buyCatSh) {
       const n = syncCatalogToSingleTargetSheet(buyCatSh, catalogList, {
-        preserveExistingDept: true,
-        preserveExistingOrder: true
+        preserveExistingDept: true
       });
       summary.push(`Mua Hàng (${buyCatName}): ${n} dòng`);
     }
@@ -489,8 +564,7 @@ function syncCatalogToSourcesInternal(ss, cfg, catalogList) {
     const cntCatSh = cntSs.getSheetByName(cntCatName);
     if (cntCatSh) {
       const n = syncCatalogToSingleTargetSheet(cntCatSh, catalogList, {
-        preserveExistingDept: true,
-        preserveExistingOrder: false
+        preserveExistingDept: true
       });
       summary.push(`Kiểm Hàng (${cntCatName}): ${n} dòng`);
     }
@@ -660,7 +734,7 @@ function runMonthlySynthesis() {
 
     const buyFileId = cfg.MUA_HANG_FILE_ID;
     const countFileId = cfg.KIEM_HANG_FILE_ID;
-    const buySheetName = cfg.MUA_HANG_SHEET || "NHAT_KY_BAO_NHAN";
+    const buySheetName = cfg.MUA_HANG_SHEET || "Transaction";
     const countSheetName = cfg.KIEM_HANG_SHEET || "Form_Responses_1";
     const rawPeriod = cfg.KY_THANG || cfg.KY_NAY;
     const period = normalizePeriodYM(rawPeriod) || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM");
@@ -681,6 +755,7 @@ function runMonthlySynthesis() {
       ? buySh.getRange(2, 1, buySh.getLastRow() - 1, buySh.getLastColumn()).getValues()
       : [];
 
+    const useNetCost = toBool(cfg.TINH_CHI_PHI_NET);
     const stgBuyRows = [];
     const receiveByKey = new Map();
     const latestPriceByCode = new Map();
@@ -688,6 +763,12 @@ function runMonthlySynthesis() {
     const loaiColIdx = typeof buyMap["Loai_Giao_Dich"] === "number"
       ? buyMap["Loai_Giao_Dich"]
       : buyMap["Loai"];
+    const taxColIdx = typeof buyMap["Thue_Suat"] === "number"
+      ? buyMap["Thue_Suat"]
+      : buyMap["TS"];
+    const voucherColIdx = typeof buyMap["Ma_Phieu"] === "number"
+      ? buyMap["Ma_Phieu"]
+      : buyMap["So_Phieu"];
 
     for (const r of buyRaw) {
       const loai = typeof loaiColIdx === "number" ? String(r[loaiColIdx] ?? "").trim().toLowerCase() : "";
@@ -705,20 +786,43 @@ function runMonthlySynthesis() {
       const dept = String(r[buyMap["Bo_Phan"]] ?? "").trim() || (cat ? cat.dept : "");
       const qtyIn = round4(r[buyMap["SL_Nhap"]]);
       const slQuyDoi = round4(r[buyMap["SL_Quy_Doi"]]);
-      const donGia = round4(r[buyMap["Don_Gia"]]);
+      const donGiaRaw = round4(r[buyMap["Don_Gia"]]);
       const thanhTienRaw = round4(r[buyMap["Thanh_Tien"]]);
-      const thanhTien = thanhTienRaw > 0 ? thanhTienRaw : round4(qtyIn * donGia);
+      const thanhTienGross = thanhTienRaw > 0 ? thanhTienRaw : round4(qtyIn * donGiaRaw);
+      const taxRate = typeof taxColIdx === "number" ? parseTaxRate_(r[taxColIdx]) : 0;
+      const voucherCode = typeof voucherColIdx === "number" ? String(r[voucherColIdx] ?? "").trim() : "";
+
+      const tienHangNet = taxRate > 0 ? round4(thanhTienGross / (1 + taxRate)) : thanhTienGross;
+      const giaTriTinh = useNetCost ? tienHangNet : thanhTienGross;
+      const donGiaTinh = useNetCost && slQuyDoi > 0
+        ? round4(giaTriTinh / slQuyDoi)
+        : (donGiaRaw > 0 ? donGiaRaw : (slQuyDoi > 0 ? round4(thanhTienGross / slQuyDoi) : 0));
+
       const vendor = String(r[buyMap["Nguoi_Ban"]] ?? "").trim();
       const staff = String(r[buyMap["Nguoi_Thuc_Hien"]] ?? "").trim();
 
-      if (slQuyDoi <= 0 && thanhTien <= 0) continue;
+      if (slQuyDoi <= 0 && thanhTienGross <= 0) continue;
 
       if (ym === period) {
-        stgBuyRows.push([ym, ngayStr, code, name, dept, slQuyDoi, donGia, thanhTien, vendor, staff]);
+        stgBuyRows.push([
+          ym,
+          ngayStr,
+          voucherCode,
+          code,
+          name,
+          dept,
+          slQuyDoi,
+          donGiaTinh,
+          thanhTienGross,
+          taxRate,
+          tienHangNet,
+          vendor,
+          staff
+        ]);
       }
 
-      if (ym <= period && donGia > 0) {
-        latestPriceByCode.set(code, donGia);
+      if (ym <= period && donGiaTinh > 0) {
+        latestPriceByCode.set(code, donGiaTinh);
       }
 
       if (ym === period || ym === prevPeriod) {
@@ -727,7 +831,7 @@ function runMonthlySynthesis() {
           ym, code, name, dept, sl: 0, gt: 0
         };
         cur.sl = round4(cur.sl + slQuyDoi);
-        cur.gt = round4(cur.gt + thanhTien);
+        cur.gt = round4(cur.gt + giaTriTinh);
         if (!cur.name && name) cur.name = name;
         receiveByKey.set(key, cur);
       }
@@ -775,11 +879,13 @@ function runMonthlySynthesis() {
     const itemMetaByCode = new Map();
 
     for (const [code, cat] of catalogByCode.entries()) {
+      const groupVal = cat.itemGroup || cat.costGroup || "";
       itemMetaByCode.set(code, {
         name: cat.name,
         dept: cat.dept || "",
         baseUnit: cat.baseUnit,
-        costGroup: cat.costGroup,
+        itemGroup: groupVal,
+        costGroup: groupVal,
         fallbackPrice: cat.fallbackPrice
       });
       allCodes.add(code);
@@ -788,7 +894,7 @@ function runMonthlySynthesis() {
     for (const v of receiveByKey.values()) {
       allCodes.add(v.code);
       const baseMeta = itemMetaByCode.get(v.code) || {
-        name: "", dept: "", baseUnit: "", costGroup: "", fallbackPrice: 0
+        name: "", dept: "", baseUnit: "", itemGroup: "", costGroup: "", fallbackPrice: 0
       };
       itemMetaByCode.set(v.code, {
         ...baseMeta,
@@ -806,7 +912,7 @@ function runMonthlySynthesis() {
     for (const v of countByKey.values()) {
       allCodes.add(v.code);
       const baseMeta = itemMetaByCode.get(v.code) || {
-        name: "", dept: "", baseUnit: "", costGroup: "", fallbackPrice: 0
+        name: "", dept: "", baseUnit: "", itemGroup: "", costGroup: "", fallbackPrice: 0
       };
       itemMetaByCode.set(v.code, {
         ...baseMeta,
@@ -820,11 +926,13 @@ function runMonthlySynthesis() {
     }
 
     const avgPriceRows = [];
-    const sortedCodes = Array.from(allCodes).sort((a, b) => a.localeCompare(b));
+    const sortedCodes = Array.from(allCodes).sort((a, b) =>
+      compareCodesByCatalogOrder_(a, b, catalogByCode)
+    );
 
     for (const code of sortedCodes) {
       const meta = itemMetaByCode.get(code) || {
-        name: "", dept: "", baseUnit: "", costGroup: "", fallbackPrice: 0
+        name: "", dept: "", baseUnit: "", itemGroup: "", costGroup: "", fallbackPrice: 0
       };
       const curStats = avgByCodePeriod.get(`${period}::${code}`) || { sl: 0, gt: 0 };
       const prevStats = avgByCodePeriod.get(`${prevPeriod}::${code}`) || { sl: 0, gt: 0 };
@@ -891,7 +999,13 @@ function runMonthlySynthesis() {
     }
 
     const reportRows = Array.from(reportKeys)
-      .sort()
+      .sort((kA, kB) => {
+        const [codeA, deptA] = kA.split("::");
+        const [codeB, deptB] = kB.split("::");
+        const byCode = compareCodesByCatalogOrder_(codeA, codeB, catalogByCode);
+        if (byCode !== 0) return byCode;
+        return String(deptA || "").localeCompare(String(deptB || ""));
+      })
       .map((k) => {
         const [code, dept] = k.split("::");
         const openCnt = countByKey.get(`${prevPeriod}::${code}::${dept}`);
@@ -899,7 +1013,7 @@ function runMonthlySynthesis() {
         const buyCur = receiveByKey.get(`${period}::${code}::${dept}`);
         const adjCur = adjByKey.get(k);
         const meta = itemMetaByCode.get(code) || {
-          name: "", baseUnit: "", costGroup: "", fallbackPrice: 0
+          name: "", baseUnit: "", itemGroup: "", costGroup: "", fallbackPrice: 0
         };
         const priceInfo = avgByCodePeriod.get(`${period}::${code}::RESOLVED`) || {
           sl: 0, gt: 0, avg: 0, refPrice: 0
@@ -911,7 +1025,7 @@ function runMonthlySynthesis() {
           || (openCnt && openCnt.name)
           || (adjCur && adjCur.name)
           || "";
-        const costGroup = meta.costGroup || "";
+        const itemGroup = meta.itemGroup || meta.costGroup || "";
         const baseUnit = meta.baseUnit || "";
 
         const priceUse = priceInfo.refPrice > 0 ? priceInfo.refPrice : 0;
@@ -934,7 +1048,7 @@ function runMonthlySynthesis() {
           code,
           name,
           dept,
-          costGroup,
+          itemGroup,
           baseUnit,
           slDau,
           gtDau,
@@ -953,7 +1067,21 @@ function runMonthlySynthesis() {
     writeRowsToSheet(
       ss,
       SYNTHESIS_SHEETS.STG_RECEIVE,
-      ["Ky_Thang", "Ngay", "Ma_Hang", "Ten_Hang", "Bo_Phan", "SL_Quy_Doi", "Don_Gia", "Thanh_Tien", "Nguoi_Ban", "Nguoi_Thuc_Hien"],
+      [
+        "Ky_Thang",
+        "Ngay",
+        "Ma_Phieu",
+        "Ma_Hang",
+        "Ten_Hang",
+        "Bo_Phan",
+        "SL_Quy_Doi",
+        "Don_Gia",
+        "Thanh_Tien",
+        "Thue_Suat",
+        "Tien_Hang",
+        "Nguoi_Ban",
+        "Nguoi_Thuc_Hien"
+      ],
       stgBuyRows
     );
     writeRowsToSheet(
@@ -976,7 +1104,7 @@ function runMonthlySynthesis() {
         "Ma_Hang",
         "Ten_Hang",
         "Bo_Phan",
-        "Nhom_Chi_Phi",
+        "Nhom_Hang",
         "DVT_Chuan",
         "SL_Dau",
         "GT_Dau",
@@ -1000,3 +1128,8 @@ function runMonthlySynthesis() {
     lock.releaseLock();
   }
 }
+// ```[cite: 1, 8]
+
+// ### Ghi chú cấu hình nhanh trong tab `CONFIG`
+// * `MUA_HANG_SHEET`: đặt là `Transaction` (mặc định trong code trên đã là `Transaction`, có thể ghi đè qua `CONFIG` nếu đổi tên tab)[cite: 8].
+// * `TINH_CHI_PHI_NET`: đặt `TRUE` nếu muốn báo cáo và giá bình quân tính theo `Tien_Hang = Thanh_Tien / (1 + Thue_Suat)` khi có `Thue_Suat`; để trống hoặc `FALSE` nếu tính theo `Thanh_Tien` thực trả NCC[cite: 1, 8].

@@ -12,6 +12,10 @@
     "deploy": "clasp deploy",
     "sync:gas": "pnpm build && clasp push"
   },
+  "dependencies": {
+    "@gas-apps/shared-core": "workspace:*",
+    "@gas-apps/ui-kit": "workspace:*"
+  },
   "devDependencies": {
     "@google/clasp": "^3.4.1",
     "vite": "^8.4.0",

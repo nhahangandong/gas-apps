@@ -1,0 +1,14 @@
+{
+  "name": "@gas-apps/shared-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./format": "./src/format.js",
+    "./dateAndNumber": "./src/dateAndNumber.js",
+    "./units": "./src/units.js",
+    "./drafts": "./src/drafts.js",
+    "./viewport": "./src/viewport.js"
+  }
+}

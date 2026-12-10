@@ -1,9 +1,10 @@
 {
-  "name": "@repo/ui-kit",
-  "version": "0.0.0",
+  "name": "@gas-apps/ui-kit",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./modalDialog": "./src/modalDialog.js"
   }
 }

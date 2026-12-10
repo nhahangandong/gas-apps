@@ -1,0 +1,349 @@
+import {
+  state,
+  roundQty,
+  formatQty,
+  parseValidQty,
+  parseValidPrice,
+  buildVendorShortTitle,
+  getCardSelectedVendor,
+  getDraftKey,
+  getItemUnits,
+  getDefaultUnitIndex,
+  getSuggestedReceiveUnitQty,
+  getItemCategoryName,
+  getCostGroupOptionsForItem,
+  resolveItemCostGroup,
+  getFilteredItems,
+  getEffectivePriceText,
+} from "./state.js";
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function renderCardVendorPickerBtn(item, draft) {
+  if (state.vendors.length === 0) return "";
+  const selected = getCardSelectedVendor(item, draft);
+  const label = selected ? buildVendorShortTitle(selected) : "Chọn NCC...";
+
+  return `
+    <button
+      type="button"
+      class="card-vendor-btn${selected ? " has-vendor" : ""}"
+      data-action="pick-vendor"
+      data-code="${escapeHtml(item.code)}"
+      aria-label="Chọn nhà cung cấp cho ${escapeHtml(item.name)}"
+    >
+      <span class="card-vendor-label">${escapeHtml(label)}</span>
+      <span class="card-vendor-caret">▾</span>
+    </button>
+  `;
+}
+
+function renderCardCostGroupBtn(item, draft) {
+  const options = getCostGroupOptionsForItem(item);
+  if (options.length === 0) return "";
+
+  const resolved = resolveItemCostGroup(item, draft);
+  const selectedCode = String(
+    (draft && draft.costGroupCode) || resolved.code || "",
+  )
+    .trim()
+    .toUpperCase();
+  const foundOpt = selectedCode
+    ? options.find((o) => o.code === selectedCode)
+    : null;
+  const label = foundOpt ? foundOpt.name : selectedCode || "-- Nhóm chi phí --";
+
+  return `
+    <button
+      type="button"
+      class="card-cost-btn${selectedCode ? " has-cost" : ""}"
+      data-action="pick-cost"
+      data-code="${escapeHtml(item.code)}"
+      aria-label="Chọn nhóm chi phí cho ${escapeHtml(item.name)}"
+    >
+      <span class="card-vendor-label">${escapeHtml(label)}</span>
+      <span class="card-vendor-caret">▾</span>
+    </button>
+  `;
+}
+
+export function renderEntriesView(
+  el,
+  { onRetry = null, onScheduleViewport = null } = {},
+) {
+  if (!el.listContainer) return;
+
+  if (state.loading) {
+    el.listContainer.innerHTML = `<div class="state-box">${escapeHtml(state.statusText)}</div>`;
+    onScheduleViewport?.();
+    return;
+  }
+
+  if (state.errorMsg) {
+    el.listContainer.innerHTML = `
+      <div class="error-box">
+        <div><strong>Lỗi tải dữ liệu:</strong></div>
+        <div style="margin-top:4px;">${escapeHtml(state.errorMsg)}</div>
+        <button type="button" id="inlineRetryBtn" class="retry-btn">Thử tải lại</button>
+      </div>
+    `;
+    const retryBtn = document.getElementById("inlineRetryBtn");
+    if (retryBtn && typeof onRetry === "function") {
+      retryBtn.addEventListener("click", () => onRetry(true));
+    }
+    onScheduleViewport?.();
+    return;
+  }
+
+  const items = getFilteredItems();
+  if (items.length === 0) {
+    el.listContainer.innerHTML = `<div class="state-box">Không tìm thấy mặt hàng phù hợp.</div>`;
+    onScheduleViewport?.();
+    return;
+  }
+
+  const isReceive = state.activeMode === "RECEIVE";
+
+  el.listContainer.innerHTML = items
+    .map((item) => {
+      const units = getItemUnits(item);
+      const draftKey = getDraftKey(item.code, state.activeMode);
+      const draft = state.drafts[draftKey] || {
+        qty: "",
+        unitIndex: getDefaultUnitIndex(item, state.activeMode),
+        unitPrice: undefined,
+        note: "",
+        costGroupCode: "",
+        supplierKey: "",
+        supplierCode: "",
+        supplierName: "",
+      };
+      const activeUnit = units[draft.unitIndex] || units[0];
+      const validQty = parseValidQty(draft.qty);
+      const hasDraft = validQty !== null;
+      const factor = Math.max(roundQty(activeUnit.factor || 1), 0.0001);
+      const convertedQty = hasDraft ? roundQty(validQty * factor) : 0;
+      const showConvert = hasDraft && factor !== 1;
+
+      const hasTouchedPrice = draft && draft.unitPrice !== undefined;
+      const suggestedPriceText =
+        !hasTouchedPrice && roundQty(item.lastUnitPrice) > 0
+          ? formatQty(item.lastUnitPrice)
+          : "";
+      const priceInputValue = hasTouchedPrice
+        ? String(draft.unitPrice ?? "")
+        : suggestedPriceText;
+      const isSuggestedPrice = !hasTouchedPrice && suggestedPriceText !== "";
+
+      const priceVal = parseValidPrice(getEffectivePriceText(item, draft));
+      const lineTotal =
+        hasDraft && priceVal > 0 ? roundQty(validQty * priceVal) : 0;
+
+      const ordered = roundQty(item.orderedBaseQty);
+      const received = roundQty(item.receivedBaseQty);
+      const pendingOrder = roundQty(item.pendingOrderQty);
+      const hasOrderActivity = ordered > 0 || pendingOrder > 0;
+
+      const statusBadge = isReceive
+        ? received > 0
+          ? `<span class="badge-done">Đã có phiếu nhận</span>`
+          : hasOrderActivity
+            ? `<span class="badge-warn">Chờ nhận</span>`
+            : ""
+        : ordered > 0
+          ? `<span class="badge-done">Đã báo</span>`
+          : `<span class="badge-warn">Chưa báo</span>`;
+
+      const orderedBadge =
+        ordered > 0
+          ? `<span class="badge-info">Báo ngày: ${escapeHtml(formatQty(ordered))} ${escapeHtml(item.baseUnit)}</span>`
+          : "";
+      const pendingBadge =
+        isReceive && pendingOrder > 0
+          ? `<span class="badge-warn">Tồn báo chưa nhận: ${escapeHtml(formatQty(pendingOrder))} ${escapeHtml(item.baseUnit)}</span>`
+          : "";
+      const receivedBadge =
+        isReceive && received > 0
+          ? `<span class="badge-done">Đã nhận: ${escapeHtml(formatQty(received))} ${escapeHtml(item.baseUnit)}</span>`
+          : "";
+
+      const unitControl =
+        units.length > 1
+          ? `<select class="unit-select" data-action="unit" data-code="${escapeHtml(item.code)}">
+              ${units
+                .map(
+                  (u, idx) =>
+                    `<option value="${idx}"${idx === Number(draft.unitIndex || 0) ? " selected" : ""}>${escapeHtml(
+                      u.label,
+                    )}${!u.isBase ? ` (×${escapeHtml(formatQty(u.factor))})` : ""}</option>`,
+                )
+                .join("")}
+            </select>`
+          : `<div class="unit-hint">ĐVT: <strong>${escapeHtml(item.baseUnit)}</strong></div>`;
+
+      const suggestedUnitQty =
+        isReceive && !hasDraft
+          ? getSuggestedReceiveUnitQty(item, activeUnit)
+          : 0;
+      const fillPendingBtn =
+        isReceive && suggestedUnitQty > 0 && !hasDraft
+          ? `<button type="button" class="fill-pending-btn" data-action="fill-suggested" data-code="${escapeHtml(item.code)}">Điền tồn (${escapeHtml(formatQty(suggestedUnitQty))})</button>`
+          : "";
+
+      const priceControl = isReceive
+        ? `<input
+            type="number"
+            step="any"
+            min="0"
+            inputmode="decimal"
+            placeholder="Đơn giá"
+            class="qty-input price-input"
+            data-action="price"
+            data-code="${escapeHtml(item.code)}"${isSuggestedPrice ? ' data-suggested-price="1"' : ""}
+            value="${escapeHtml(priceInputValue)}"
+          />`
+        : "";
+
+      const totalHint =
+        isReceive && lineTotal > 0
+          ? `<div class="convert-hint" data-total-code="${escapeHtml(item.code)}">Thành tiền: ${escapeHtml(formatQty(lineTotal))}</div>`
+          : `<div class="convert-hint hidden" data-total-code="${escapeHtml(item.code)}"></div>`;
+
+      const cardVendorBtn = isReceive
+        ? renderCardVendorPickerBtn(item, draft)
+        : "";
+      const cardCostBtn = isReceive ? renderCardCostGroupBtn(item, draft) : "";
+      const notePlaceholder = isReceive
+        ? "Diễn giải / ghi chú..."
+        : "Ghi chú thêm cho món báo...";
+
+      const noteInputHtml = `
+        <div class="item-note-row">
+          <input
+            type="text"
+            class="card-note-input"
+            data-action="note"
+            data-code="${escapeHtml(item.code)}"
+            placeholder="${escapeHtml(notePlaceholder)}"
+            value="${escapeHtml(draft.note ?? "")}"
+          />
+        </div>
+      `;
+
+      const hasPickers = Boolean(isReceive && (cardVendorBtn || cardCostBtn));
+
+      return `
+        <article class="item-card${hasDraft ? " drafted" : ""}" data-card-code="${escapeHtml(item.code)}">
+          <div class="item-main">
+            <div class="item-meta${isReceive ? "" : " is-order-meta"}">
+              <div class="item-info-col">
+                <div class="badges">
+                  <span class="code-badge">${escapeHtml(item.code)}</span>
+                  <span class="cat-text">${escapeHtml(getItemCategoryName(item))}</span>
+                  ${statusBadge}
+                  ${orderedBadge}
+                  ${pendingBadge}
+                  ${receivedBadge}
+                </div>
+                <div class="item-name">${escapeHtml(item.name)}</div>
+                ${
+                  !isReceive && item.department
+                    ? `<div class="item-sub">${escapeHtml(item.department)}</div>`
+                    : ""
+                }
+              </div>
+              <div class="item-controls-col">
+                ${
+                  hasPickers
+                    ? `<div class="item-sub-row">
+                        ${cardVendorBtn}
+                        ${cardCostBtn}
+                      </div>`
+                    : ""
+                }
+                ${noteInputHtml}
+              </div>
+            </div>
+            <div class="qty-box">
+              <input
+                type="number"
+                step="any"
+                min="0"
+                inputmode="decimal"
+                placeholder="0"
+                class="qty-input"
+                data-action="qty"
+                data-code="${escapeHtml(item.code)}"
+                value="${escapeHtml(draft.qty)}"
+              />
+              ${unitControl}
+              ${priceControl}
+              ${fillPendingBtn}
+              <div class="convert-hint${showConvert ? "" : " hidden"}" data-convert-code="${escapeHtml(item.code)}">
+                ${showConvert ? `Quy đổi: ${escapeHtml(formatQty(convertedQty))} ${escapeHtml(item.baseUnit)}` : ""}
+              </div>
+              ${totalHint}
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join("");
+
+  onScheduleViewport?.();
+}
+
+export function syncCardLiveState(el, code) {
+  if (!el.listContainer) return;
+  const card = el.listContainer.querySelector(
+    `[data-card-code="${CSS.escape(code)}"]`,
+  );
+  if (!card) return;
+  const item = state.items.find((i) => i.code === code);
+  if (!item) return;
+
+  const units = getItemUnits(item);
+  const draft = state.drafts[getDraftKey(code, state.activeMode)] || {
+    qty: "",
+    unitIndex: getDefaultUnitIndex(item, state.activeMode),
+    unitPrice: undefined,
+    note: "",
+    costGroupCode: "",
+  };
+  const activeUnit = units[draft.unitIndex] || units[0];
+  const validQty = parseValidQty(draft.qty);
+  const hasDraft = validQty !== null;
+  const factor = Math.max(roundQty(activeUnit.factor || 1), 0.0001);
+  const convertedQty = hasDraft ? roundQty(validQty * factor) : 0;
+  const showConvert = hasDraft && factor !== 1;
+  const priceVal = parseValidPrice(getEffectivePriceText(item, draft));
+  const lineTotal =
+    state.activeMode === "RECEIVE" && hasDraft && priceVal > 0
+      ? roundQty(validQty * priceVal)
+      : 0;
+
+  card.classList.toggle("drafted", hasDraft);
+  const convertEl = card.querySelector(
+    `[data-convert-code="${CSS.escape(code)}"]`,
+  );
+  if (convertEl) {
+    convertEl.textContent = showConvert
+      ? `Quy đổi: ${escapeHtml(formatQty(convertedQty))} ${item.baseUnit}`
+      : "";
+    convertEl.classList.toggle("hidden", !showConvert);
+  }
+
+  const totalEl = card.querySelector(`[data-total-code="${CSS.escape(code)}"]`);
+  if (totalEl) {
+    totalEl.textContent =
+      lineTotal > 0 ? `Thành tiền: ${escapeHtml(formatQty(lineTotal))}` : "";
+    totalEl.classList.toggle("hidden", lineTotal <= 0);
+  }
+}

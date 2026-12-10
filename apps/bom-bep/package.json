@@ -13,8 +13,8 @@
     "sync:gas": "pnpm build && clasp push"
   },
   "dependencies": {
-    "@repo/gas-shared": "workspace:*",
-    "@repo/ui-kit": "workspace:*"
+    "@gas-apps/shared-core": "workspace:*",
+    "@gas-apps/ui-kit": "workspace:*"
   },
   "devDependencies": {
     "@google/clasp": "^3.4.1",

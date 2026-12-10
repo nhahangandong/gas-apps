@@ -14,7 +14,7 @@ export async function fetchDailyOrderReceiveData(date, forceRefresh = false) {
   if (!res || res.ok === false) {
     return {
       ok: false,
-      error: res?.error || "Dữ liệu trả về không hợp lệ.",
+      error: (res && res.error) || "Dữ liệu trả về không hợp lệ.",
       date,
       items: [],
       vendors: [],
@@ -38,6 +38,42 @@ export async function fetchDailyOrderReceiveData(date, forceRefresh = false) {
     items: Array.isArray(res.items) ? res.items : [],
     vendors,
     costGroups: Array.isArray(res.costGroups) ? res.costGroups : [],
+  };
+}
+
+export function buildOrderReceiveBatchPayload({
+  date,
+  mode,
+  staffName,
+  pendingEntries,
+}) {
+  const distinctSuppliers = Array.from(
+    new Set(
+      pendingEntries
+        .map((e) => String(e.supplierName || e.supplierCode || "").trim())
+        .filter(Boolean),
+    ),
+  );
+  const firstEntryWithVendor = pendingEntries.find(
+    (e) => e.supplierName || e.supplierCode,
+  );
+
+  return {
+    payload: {
+      date,
+      mode: String(mode || "").toLowerCase(),
+      staffName,
+      supplierCode:
+        distinctSuppliers.length === 1 && firstEntryWithVendor
+          ? firstEntryWithVendor.supplierCode
+          : "",
+      supplierName: distinctSuppliers.length === 1 ? distinctSuppliers[0] : "",
+      departmentScope: "",
+      costGroupCode: "",
+      orderDate: date,
+      entries: pendingEntries,
+    },
+    distinctSuppliers,
   };
 }
 

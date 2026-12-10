@@ -732,6 +732,7 @@ function applyPickedValue(rawValue) {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, "RECEIVE") : 0,
       unitPrice: item ? getDefaultPriceText(item) : "",
+      note: "",
       costGroupCode: "",
       supplierKey: "",
       supplierCode: "",
@@ -760,6 +761,7 @@ function applyPickedValue(rawValue) {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, "RECEIVE") : 0,
       unitPrice: item ? getDefaultPriceText(item) : "",
+      note: "",
       costGroupCode: "",
       supplierKey: "",
       supplierCode: "",
@@ -945,6 +947,7 @@ function getPendingEntries() {
       state.activeMode === "RECEIVE"
         ? getCardSelectedVendor(item, draft)
         : null;
+    const note = String(draft.note || "").trim();
 
     entries.push({
       code: item.code,
@@ -964,6 +967,7 @@ function getPendingEntries() {
       convertedQty: roundQty(qty * factor),
       unitPrice,
       lineTotal,
+      note,
       mode: state.activeMode.toLowerCase(),
       orderDate: state.date,
     });
@@ -996,7 +1000,8 @@ function openDraftsPreviewModal() {
         ? `${e.costGroupName} (${e.costGroupCode})`
         : e.costGroupCode
       : "";
-    return `${idx + 1}. ${e.name} (${e.code}): ${unitPart}${convPart}${totalPart}${nccPart}${cpLabel ? ` [${cpLabel}]` : ""}`;
+    const notePart = e.note ? ` | Ghi chú: ${e.note}` : "";
+    return `${idx + 1}. ${e.name} (${e.code}): ${unitPart}${convPart}${totalPart}${nccPart}${cpLabel ? ` [${cpLabel}]` : ""}${notePart}`;
   });
 
   showModal(
@@ -1270,6 +1275,7 @@ function renderEntriesView() {
         qty: "",
         unitIndex: getDefaultUnitIndex(item, state.activeMode),
         unitPrice: getDefaultPriceText(item),
+        note: "",
         costGroupCode: "",
         supplierKey: "",
         supplierCode: "",
@@ -1355,6 +1361,22 @@ function renderEntriesView() {
         ? renderCardVendorPickerBtn(item, draft)
         : "";
       const cardCostBtn = isReceive ? renderCardCostGroupBtn(item, draft) : "";
+      const notePlaceholder = isReceive
+        ? "Diễn giải / ghi chú (VD: sửa ổ cắm, vật tư nhỏ...)"
+        : "Ghi chú thêm cho món báo...";
+
+      const noteInputHtml = `
+        <div class="item-note-row">
+          <input
+            type="text"
+            class="card-note-input"
+            data-action="note"
+            data-code="${escapeHtml(item.code)}"
+            placeholder="${escapeHtml(notePlaceholder)}"
+            value="${escapeHtml(draft.note ?? "")}"
+          />
+        </div>
+      `;
 
       return `
         <article class="item-card${hasDraft ? " drafted" : ""}" data-card-code="${escapeHtml(item.code)}">
@@ -1379,6 +1401,7 @@ function renderEntriesView() {
                     ? `<div class="item-sub">${escapeHtml(item.department)}</div>`
                     : ""
               }
+              ${noteInputHtml}
             </div>
             <div class="qty-box">
               <input
@@ -1522,6 +1545,7 @@ function syncCardLiveState(code) {
     qty: "",
     unitIndex: getDefaultUnitIndex(item, state.activeMode),
     unitPrice: getDefaultPriceText(item),
+    note: "",
     costGroupCode: "",
   };
   const activeUnit = units[draft.unitIndex] || units[0];
@@ -1685,7 +1709,8 @@ async function handleSubmit() {
           const totalPart =
             e.lineTotal > 0 ? ` (${formatQty(e.lineTotal)})` : "";
           const nccPart = e.supplierName ? ` [${e.supplierName}]` : "";
-          return `• ${e.name}: ${formatQty(e.convertedQty)} ${e.baseUnit}${totalPart}${nccPart}`;
+          const notePart = e.note ? ` — ${e.note}` : "";
+          return `• ${e.name}: ${formatQty(e.convertedQty)} ${e.baseUnit}${totalPart}${nccPart}${notePart}`;
         })
         .join("\n");
       const extra =
@@ -1903,6 +1928,7 @@ function bindEvents() {
       qty: formatQty(pendingBase),
       unitIndex,
       unitPrice: cur.unitPrice ?? getDefaultPriceText(item),
+      note: cur.note ?? "",
       costGroupCode: cur.costGroupCode ?? "",
       supplierKey: cur.supplierKey ?? "",
       supplierCode: cur.supplierCode ?? "",
@@ -1917,7 +1943,7 @@ function bindEvents() {
     const target = e.target;
     if (!target) return;
     const action = target.getAttribute("data-action");
-    if (action !== "qty" && action !== "price") return;
+    if (action !== "qty" && action !== "price" && action !== "note") return;
     const code = target.getAttribute("data-code");
     if (!code) return;
 
@@ -1927,6 +1953,7 @@ function bindEvents() {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
       unitPrice: item ? getDefaultPriceText(item) : "",
+      note: "",
       costGroupCode: "",
       supplierKey: "",
       supplierCode: "",
@@ -1935,13 +1962,16 @@ function bindEvents() {
 
     if (action === "qty") {
       const val = target.value;
-      if (val.trim() === "") {
+      const hasNote = Boolean(String(cur.note || "").trim());
+      if (val.trim() === "" && !hasNote) {
         delete state.drafts[key];
       } else {
         state.drafts[key] = { ...cur, qty: val };
       }
     } else if (action === "price") {
       state.drafts[key] = { ...cur, unitPrice: target.value };
+    } else if (action === "note") {
+      state.drafts[key] = { ...cur, note: target.value };
     }
 
     syncCardLiveState(code);
@@ -1962,6 +1992,7 @@ function bindEvents() {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
       unitPrice: item ? getDefaultPriceText(item) : "",
+      note: "",
       costGroupCode: "",
       supplierKey: "",
       supplierCode: "",

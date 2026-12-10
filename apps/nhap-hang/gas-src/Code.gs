@@ -6,7 +6,7 @@ const SHEET_NAMES = {
   TRANSACTION: "NHAT_KY_BAO_NHAN",
   VENDOR: "NGUOI_BAN",
   DIM_DEPT: "Dim_Bo_Phan",
-  DIM_COST_GROUP: "Dim_Nhom_Chi_Phi"
+  DIM_COST_GROUP: "Dim_Nhom_Chi_Phi",
 };
 
 function getTargetSpreadsheet() {
@@ -16,7 +16,10 @@ function getTargetSpreadsheet() {
 function doGet() {
   return HtmlService.createHtmlOutputFromFile("index")
     .setTitle("Báo Hàng & Nhận Hàng")
-    .addMetaTag("viewport", "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no")
+    .addMetaTag(
+      "viewport",
+      "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no",
+    )
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
@@ -28,7 +31,11 @@ function round4(num) {
 function normalizeDateISO(rawDate) {
   if (!rawDate) return "";
   if (rawDate instanceof Date) {
-    return Utilities.formatDate(rawDate, Session.getScriptTimeZone(), "yyyy-MM-dd");
+    return Utilities.formatDate(
+      rawDate,
+      Session.getScriptTimeZone(),
+      "yyyy-MM-dd",
+    );
   }
   const s = String(rawDate).trim();
   if (!s) return "";
@@ -36,7 +43,11 @@ function normalizeDateISO(rawDate) {
   if (match) return match[1];
   const parsed = new Date(s);
   if (!isNaN(parsed.getTime())) {
-    return Utilities.formatDate(parsed, Session.getScriptTimeZone(), "yyyy-MM-dd");
+    return Utilities.formatDate(
+      parsed,
+      Session.getScriptTimeZone(),
+      "yyyy-MM-dd",
+    );
   }
   return s;
 }
@@ -44,20 +55,36 @@ function normalizeDateISO(rawDate) {
 function getDefaultDateISO(rawDate) {
   const norm = normalizeDateISO(rawDate);
   if (norm) return norm;
-  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
+  return Utilities.formatDate(
+    new Date(),
+    Session.getScriptTimeZone(),
+    "yyyy-MM-dd",
+  );
 }
 
 function getPeriodYMFromDateISO(dateStr) {
   const m = String(dateStr || "").match(/^(\d{4}-\d{2})/);
-  return m ? m[1] : Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM");
+  return m
+    ? m[1]
+    : Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM");
 }
 
 function normalizeDeptCode(rawDept) {
-  const s = String(rawDept || "").trim().toUpperCase();
+  const s = String(rawDept || "")
+    .trim()
+    .toUpperCase();
   if (!s) return "";
-  if (s === "BE" || s === "BẾP" || s === "BEP" || s === "BỘ PHẬN BẾP") return "BE";
-  if (s === "BA" || s === "BÀN" || s === "BAN" || s === "BỘ PHẬN BÀN") return "BA";
-  if (s === "QL" || s === "QUẢN LÝ" || s === "QUAN LY" || s === "BỘ PHẬN QUẢN LÝ") return "QL";
+  if (s === "BE" || s === "BẾP" || s === "BEP" || s === "BỘ PHẬN BẾP")
+    return "BE";
+  if (s === "BA" || s === "BÀN" || s === "BAN" || s === "BỘ PHẬN BÀN")
+    return "BA";
+  if (
+    s === "QL" ||
+    s === "QUẢN LÝ" ||
+    s === "QUAN LY" ||
+    s === "BỘ PHẬN QUẢN LÝ"
+  )
+    return "QL";
   if (s === "ALL" || s === "TẤT CẢ" || s === "TAT CA") return "ALL";
   return s;
 }
@@ -67,7 +94,9 @@ function toBool(val) {
 }
 
 function normalizeMode(rawMode) {
-  const s = String(rawMode || "").trim().toLowerCase();
+  const s = String(rawMode || "")
+    .trim()
+    .toLowerCase();
   if (!s) return "order";
   if (s.includes("nhận hàng") || s.includes("nhan hang") || s === "receive") {
     return "receive";
@@ -77,7 +106,8 @@ function normalizeMode(rawMode) {
 
 function getHeaderMap(sheet) {
   const lastCol = sheet.getLastColumn();
-  const headers = lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
+  const headers =
+    lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
   const map = {};
   headers.forEach((h, idx) => {
     const key = String(h || "").trim();
@@ -89,7 +119,8 @@ function getHeaderMap(sheet) {
 function getItemGroupColIdx_(itemMap) {
   if (!itemMap) return undefined;
   if (typeof itemMap["Nhom_Hang"] === "number") return itemMap["Nhom_Hang"];
-  if (typeof itemMap["Nhom_Chi_Phi"] === "number") return itemMap["Nhom_Chi_Phi"];
+  if (typeof itemMap["Nhom_Chi_Phi"] === "number")
+    return itemMap["Nhom_Chi_Phi"];
   return undefined;
 }
 
@@ -113,7 +144,9 @@ function getDailyOrderReceiveData(targetDate) {
   const deptLabelByCode = {};
   if (deptSheet && deptSheet.getLastRow() > 1) {
     const dMap = getHeaderMap(deptSheet);
-    const dRows = deptSheet.getRange(2, 1, deptSheet.getLastRow() - 1, deptSheet.getLastColumn()).getValues();
+    const dRows = deptSheet
+      .getRange(2, 1, deptSheet.getLastRow() - 1, deptSheet.getLastColumn())
+      .getValues();
     for (const r of dRows) {
       const code = normalizeDeptCode(r[dMap["Ma_Bo_Phan"]]);
       const name = String(r[dMap["Ten_Bo_Phan"]] ?? "").trim();
@@ -127,16 +160,25 @@ function getDailyOrderReceiveData(targetDate) {
   const costGroupLabelByCode = {};
   if (costGroupSheet && costGroupSheet.getLastRow() > 1) {
     const cgMap = getHeaderMap(costGroupSheet);
-    const cgRows = costGroupSheet.getRange(2, 1, costGroupSheet.getLastRow() - 1, costGroupSheet.getLastColumn()).getValues();
+    const cgRows = costGroupSheet
+      .getRange(
+        2,
+        1,
+        costGroupSheet.getLastRow() - 1,
+        costGroupSheet.getLastColumn(),
+      )
+      .getValues();
     for (const r of cgRows) {
-      const code = String(r[cgMap["Ma_Chi_Phi"]] ?? "").trim().toUpperCase();
+      const code = String(r[cgMap["Ma_Chi_Phi"]] ?? "")
+        .trim()
+        .toUpperCase();
       const name = String(r[cgMap["Ten_Nhom_Chi_Phi"]] ?? "").trim();
       const deptCode = normalizeDeptCode(r[cgMap["Ma_Bo_Phan"]]);
       if (!code) continue;
       costGroups.push({
         code,
         name: name || code,
-        deptCode
+        deptCode,
       });
       costGroupLabelByCode[code] = name || code;
     }
@@ -144,14 +186,19 @@ function getDailyOrderReceiveData(targetDate) {
 
   const itemMap = getHeaderMap(itemSheet);
   const itemGroupColIdx = getItemGroupColIdx_(itemMap);
-  const itemRows = itemSheet.getLastRow() > 1
-    ? itemSheet.getRange(2, 1, itemSheet.getLastRow() - 1, itemSheet.getLastColumn()).getValues()
-    : [];
+  const itemRows =
+    itemSheet.getLastRow() > 1
+      ? itemSheet
+          .getRange(2, 1, itemSheet.getLastRow() - 1, itemSheet.getLastColumn())
+          .getValues()
+      : [];
 
   const convByCode = {};
   if (convSheet && convSheet.getLastRow() > 1) {
     const convMap = getHeaderMap(convSheet);
-    const convRows = convSheet.getRange(2, 1, convSheet.getLastRow() - 1, convSheet.getLastColumn()).getValues();
+    const convRows = convSheet
+      .getRange(2, 1, convSheet.getLastRow() - 1, convSheet.getLastColumn())
+      .getValues();
     for (const r of convRows) {
       const code = String(r[convMap["Ma_Hang"]] ?? "").trim();
       const label = String(r[convMap["Ten_DVT"]] ?? "").trim();
@@ -178,8 +225,13 @@ function getDailyOrderReceiveData(targetDate) {
     const hasPriceCol = typeof txMap["Don_Gia"] === "number";
     const hasTotalCol = typeof txMap["Thanh_Tien"] === "number";
     const hasQtyCol = typeof txMap["SL_Nhap"] === "number";
-    const typeColIdx = typeof txMap["Loai_Giao_Dich"] === "number" ? txMap["Loai_Giao_Dich"] : txMap["Loai"];
-    const txRows = txSheet.getRange(2, 1, txSheet.getLastRow() - 1, txSheet.getLastColumn()).getValues();
+    const typeColIdx =
+      typeof txMap["Loai_Giao_Dich"] === "number"
+        ? txMap["Loai_Giao_Dich"]
+        : txMap["Loai"];
+    const txRows = txSheet
+      .getRange(2, 1, txSheet.getLastRow() - 1, txSheet.getLastColumn())
+      .getValues();
 
     for (const r of txRows) {
       const rowDate = normalizeDateISO(r[txMap["Ngay"]]);
@@ -193,16 +245,22 @@ function getDailyOrderReceiveData(targetDate) {
         activeMonthsByCode[code][rowMonth] = true;
       }
 
-      const mode = normalizeMode(typeof typeColIdx === "number" ? r[typeColIdx] : "");
+      const mode = normalizeMode(
+        typeof typeColIdx === "number" ? r[typeColIdx] : "",
+      );
       const slQuyDoi = round4(r[txMap["SL_Quy_Doi"]]);
       if (slQuyDoi <= 0) continue;
 
       if (mode === "order") {
         if (rowDate === dateStr) {
-          orderedOnDateByCode[code] = round4((orderedOnDateByCode[code] || 0) + slQuyDoi);
+          orderedOnDateByCode[code] = round4(
+            (orderedOnDateByCode[code] || 0) + slQuyDoi,
+          );
         }
         if (rowDate <= dateStr) {
-          cumOrderedUpToDateByCode[code] = round4((cumOrderedUpToDateByCode[code] || 0) + slQuyDoi);
+          cumOrderedUpToDateByCode[code] = round4(
+            (cumOrderedUpToDateByCode[code] || 0) + slQuyDoi,
+          );
         }
       } else {
         const rawPrice = hasPriceCol ? Number(r[txMap["Don_Gia"]]) : 0;
@@ -211,37 +269,47 @@ function getDailyOrderReceiveData(targetDate) {
         }
 
         if (rowDate === dateStr) {
-          receivedOnDateByCode[code] = round4((receivedOnDateByCode[code] || 0) + slQuyDoi);
+          receivedOnDateByCode[code] = round4(
+            (receivedOnDateByCode[code] || 0) + slQuyDoi,
+          );
 
           const rawQty = hasQtyCol ? Number(r[txMap["SL_Nhap"]]) : 0;
           const rawTotal = hasTotalCol ? Number(r[txMap["Thanh_Tien"]]) : 0;
-          const lineVal = isFinite(rawTotal) && rawTotal > 0
-            ? rawTotal
-            : (isFinite(rawQty) && rawQty > 0 && isFinite(rawPrice) && rawPrice > 0
-              ? rawQty * rawPrice
-              : 0);
+          const lineVal =
+            isFinite(rawTotal) && rawTotal > 0
+              ? rawTotal
+              : isFinite(rawQty) &&
+                  rawQty > 0 &&
+                  isFinite(rawPrice) &&
+                  rawPrice > 0
+                ? rawQty * rawPrice
+                : 0;
 
           if (lineVal > 0) {
             receivedValueOnDateByCode[code] = round4(
-              (receivedValueOnDateByCode[code] || 0) + lineVal
+              (receivedValueOnDateByCode[code] || 0) + lineVal,
             );
           }
         }
 
         if (rowDate <= dateStr) {
-          cumReceivedUpToDateByCode[code] = round4((cumReceivedUpToDateByCode[code] || 0) + slQuyDoi);
+          cumReceivedUpToDateByCode[code] = round4(
+            (cumReceivedUpToDateByCode[code] || 0) + slQuyDoi,
+          );
         }
 
-        const refOrderDate = hasOrderRefCol ? normalizeDateISO(r[txMap["Ngay_Bao"]]) : "";
+        const refOrderDate = hasOrderRefCol
+          ? normalizeDateISO(r[txMap["Ngay_Bao"]])
+          : "";
         if (refOrderDate) {
           if (refOrderDate === dateStr && rowDate >= dateStr) {
             receivedForOrderDateByCode[code] = round4(
-              (receivedForOrderDateByCode[code] || 0) + slQuyDoi
+              (receivedForOrderDateByCode[code] || 0) + slQuyDoi,
             );
           }
         } else if (rowDate === dateStr) {
           receivedForOrderDateByCode[code] = round4(
-            (receivedForOrderDateByCode[code] || 0) + slQuyDoi
+            (receivedForOrderDateByCode[code] || 0) + slQuyDoi,
           );
         }
       }
@@ -256,18 +324,32 @@ function getDailyOrderReceiveData(targetDate) {
     const name = String(r[itemMap["Ten_Hang"]] ?? "").trim();
     if (!code || !name) continue;
 
-    const activeRaw = typeof itemMap["Trang_Thai"] === "number" ? r[itemMap["Trang_Thai"]] : true;
+    const activeRaw =
+      typeof itemMap["Trang_Thai"] === "number"
+        ? r[itemMap["Trang_Thai"]]
+        : true;
     if (activeRaw !== "" && activeRaw !== null && !toBool(activeRaw)) continue;
 
-    const rawItemGroup = typeof itemGroupColIdx === "number" ? String(r[itemGroupColIdx] ?? "").trim() : "";
-    const rawCostGroup = typeof itemMap["Nhom_Chi_Phi"] === "number" ? String(r[itemMap["Nhom_Chi_Phi"]] ?? "").trim() : "";
+    const rawItemGroup =
+      typeof itemGroupColIdx === "number"
+        ? String(r[itemGroupColIdx] ?? "").trim()
+        : "";
+    const rawCostGroup =
+      typeof itemMap["Nhom_Chi_Phi"] === "number"
+        ? String(r[itemMap["Nhom_Chi_Phi"]] ?? "").trim()
+        : "";
     const rawDept = String(r[itemMap["Bo_Phan"]] ?? "").trim();
     const deptCode = normalizeDeptCode(rawDept);
     const department = deptLabelByCode[deptCode] || rawDept;
     const itemGroup = rawItemGroup || rawCostGroup;
-    const costGroupCode = costGroupLabelByCode[rawCostGroup.toUpperCase()] ? rawCostGroup.toUpperCase() : "";
+    const costGroupCode = costGroupLabelByCode[rawCostGroup.toUpperCase()]
+      ? rawCostGroup.toUpperCase()
+      : "";
     const baseUnit = String(r[itemMap["DVT_Chuan"]] ?? "").trim();
-    const sortOrder = typeof itemMap["Thu_Tu"] === "number" ? Number(r[itemMap["Thu_Tu"]]) : NaN;
+    const sortOrder =
+      typeof itemMap["Thu_Tu"] === "number"
+        ? Number(r[itemMap["Thu_Tu"]])
+        : NaN;
 
     if (deptCode && deptCode !== "ALL" && !deptCodeSeen.has(deptCode)) {
       deptCodeSeen.add(deptCode);
@@ -275,18 +357,27 @@ function getDailyOrderReceiveData(targetDate) {
     }
 
     const activeMonths = Object.keys(activeMonthsByCode[code] || {});
-    const isActiveInMonth = activeMonths.length === 0 || activeMonths.includes(activeMonth);
+    const isActiveInMonth =
+      activeMonths.length === 0 || activeMonths.includes(activeMonth);
 
     const extraUnits = convByCode[code] || [];
     const units = [{ label: baseUnit, factor: 1, isBase: true }, ...extraUnits];
 
     const orderedBaseQty = round4(orderedOnDateByCode[code] || 0);
-    const receivedForSelectedOrder = round4(receivedForOrderDateByCode[code] || 0);
+    const receivedForSelectedOrder = round4(
+      receivedForOrderDateByCode[code] || 0,
+    );
     const receivedOnSelectedDate = round4(receivedOnDateByCode[code] || 0);
-    const receivedBaseQty = round4(Math.max(receivedForSelectedOrder, receivedOnSelectedDate));
+    const receivedBaseQty = round4(
+      Math.max(receivedForSelectedOrder, receivedOnSelectedDate),
+    );
     const receivedValue = round4(receivedValueOnDateByCode[code] || 0);
     const pendingOrderQty = round4(
-      Math.max(0, (cumOrderedUpToDateByCode[code] || 0) - (cumReceivedUpToDateByCode[code] || 0))
+      Math.max(
+        0,
+        (cumOrderedUpToDateByCode[code] || 0) -
+          (cumReceivedUpToDateByCode[code] || 0),
+      ),
     );
     const lastUnitPrice = round4(latestPriceByCode[code] || 0);
 
@@ -307,7 +398,7 @@ function getDailyOrderReceiveData(targetDate) {
       receivedValue,
       pendingOrderQty,
       lastUnitPrice,
-      _sort: isFinite(sortOrder) ? sortOrder : 999
+      _sort: isFinite(sortOrder) ? sortOrder : 999,
     });
   }
 
@@ -348,12 +439,14 @@ function getDailyOrderReceiveData(targetDate) {
         taxOrId,
         address,
         phone,
-        _sort: isFinite(sortOrder) ? sortOrder : 999
+        _sort: isFinite(sortOrder) ? sortOrder : 999,
       });
     }
   }
 
-  vendorsRaw.sort((a, b) => a._sort - b._sort || a.name.localeCompare(b.name, "vi"));
+  vendorsRaw.sort(
+    (a, b) => a._sort - b._sort || a.name.localeCompare(b.name, "vi"),
+  );
   const vendors = vendorsRaw.map(({ _sort, ...rest }) => rest);
   const suppliers = Array.from(new Set(vendors.map((v) => v.name)));
 
@@ -365,7 +458,7 @@ function getDailyOrderReceiveData(targetDate) {
     costGroups,
     items: cleanItems,
     vendors,
-    suppliers
+    suppliers,
   };
 }
 
@@ -381,7 +474,10 @@ function submitOrderReceiveBatch(payload) {
 
   const dateStr = getDefaultDateISO(payload.date);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    return { success: false, message: "Ngày giao dịch không đúng định dạng YYYY-MM-DD." };
+    return {
+      success: false,
+      message: "Ngày giao dịch không đúng định dạng YYYY-MM-DD.",
+    };
   }
 
   const entries = Array.isArray(payload.entries) ? payload.entries : [];
@@ -392,7 +488,10 @@ function submitOrderReceiveBatch(payload) {
   const ss = getTargetSpreadsheet();
   const txSheet = ss.getSheetByName(SHEET_NAMES.TRANSACTION);
   if (!txSheet) {
-    return { success: false, message: "Không tìm thấy sheet NHAT_KY_BAO_NHAN." };
+    return {
+      success: false,
+      message: "Không tìm thấy sheet NHAT_KY_BAO_NHAN.",
+    };
   }
 
   const vendorSheet = ss.getSheetByName(SHEET_NAMES.VENDOR);
@@ -408,13 +507,17 @@ function submitOrderReceiveBatch(payload) {
     for (const r of vRows) {
       const name = String(r[vMap["Ten_NCC"]] ?? "").trim();
       if (!name) continue;
-      if (typeof vMap["Trang_Thai"] === "number" && !toBool(r[vMap["Trang_Thai"]])) {
+      if (
+        typeof vMap["Trang_Thai"] === "number" &&
+        !toBool(r[vMap["Trang_Thai"]])
+      ) {
         continue;
       }
       const vendorCode = String(r[vMap["Ma_NCC"]] ?? "").trim();
       allowedSuppliers.add(name);
       if (vendorCode) {
-        if (!codeBySupplierName.has(name)) codeBySupplierName.set(name, vendorCode);
+        if (!codeBySupplierName.has(name))
+          codeBySupplierName.set(name, vendorCode);
         if (!nameBySupplierCode.has(vendorCode.toLowerCase())) {
           nameBySupplierCode.set(vendorCode.toLowerCase(), name);
         }
@@ -428,27 +531,39 @@ function submitOrderReceiveBatch(payload) {
   try {
     const now = new Date();
     const txMap = getHeaderMap(txSheet);
-    const totalCols = Math.max(txSheet.getLastColumn(), 15);
+    const totalCols = Math.max(txSheet.getLastColumn(), 16);
 
     const colIdx = {
-      Timestamp: typeof txMap["Timestamp"] === "number" ? txMap["Timestamp"] : 0,
+      Timestamp:
+        typeof txMap["Timestamp"] === "number" ? txMap["Timestamp"] : 0,
       Ngay: typeof txMap["Ngay"] === "number" ? txMap["Ngay"] : 1,
-      Loai_Giao_Dich: typeof txMap["Loai_Giao_Dich"] === "number"
-        ? txMap["Loai_Giao_Dich"]
-        : (typeof txMap["Loai"] === "number" ? txMap["Loai"] : 2),
+      Loai_Giao_Dich:
+        typeof txMap["Loai_Giao_Dich"] === "number"
+          ? txMap["Loai_Giao_Dich"]
+          : typeof txMap["Loai"] === "number"
+            ? txMap["Loai"]
+            : 2,
       Ma_Hang: typeof txMap["Ma_Hang"] === "number" ? txMap["Ma_Hang"] : 3,
       Ten_Hang: typeof txMap["Ten_Hang"] === "number" ? txMap["Ten_Hang"] : 4,
       SL_Nhap: typeof txMap["SL_Nhap"] === "number" ? txMap["SL_Nhap"] : 5,
       DVT_Nhap: typeof txMap["DVT_Nhap"] === "number" ? txMap["DVT_Nhap"] : 6,
       He_So: typeof txMap["He_So"] === "number" ? txMap["He_So"] : 7,
-      SL_Quy_Doi: typeof txMap["SL_Quy_Doi"] === "number" ? txMap["SL_Quy_Doi"] : 8,
+      SL_Quy_Doi:
+        typeof txMap["SL_Quy_Doi"] === "number" ? txMap["SL_Quy_Doi"] : 8,
       Don_Gia: typeof txMap["Don_Gia"] === "number" ? txMap["Don_Gia"] : 9,
-      Thanh_Tien: typeof txMap["Thanh_Tien"] === "number" ? txMap["Thanh_Tien"] : 10,
-      Nguoi_Ban: typeof txMap["Nguoi_Ban"] === "number" ? txMap["Nguoi_Ban"] : 11,
+      Thanh_Tien:
+        typeof txMap["Thanh_Tien"] === "number" ? txMap["Thanh_Tien"] : 10,
+      Nguoi_Ban:
+        typeof txMap["Nguoi_Ban"] === "number" ? txMap["Nguoi_Ban"] : 11,
       Bo_Phan: typeof txMap["Bo_Phan"] === "number" ? txMap["Bo_Phan"] : 12,
-      Nhom_Chi_Phi: typeof txMap["Nhom_Chi_Phi"] === "number" ? txMap["Nhom_Chi_Phi"] : 13,
-      Nguoi_Thuc_Hien: typeof txMap["Nguoi_Thuc_Hien"] === "number" ? txMap["Nguoi_Thuc_Hien"] : 14,
-      Ngay_Bao: typeof txMap["Ngay_Bao"] === "number" ? txMap["Ngay_Bao"] : -1
+      Nhom_Chi_Phi:
+        typeof txMap["Nhom_Chi_Phi"] === "number" ? txMap["Nhom_Chi_Phi"] : 13,
+      Nguoi_Thuc_Hien:
+        typeof txMap["Nguoi_Thuc_Hien"] === "number"
+          ? txMap["Nguoi_Thuc_Hien"]
+          : 14,
+      Ghi_Chu: typeof txMap["Ghi_Chu"] === "number" ? txMap["Ghi_Chu"] : 15,
+      Ngay_Bao: typeof txMap["Ngay_Bao"] === "number" ? txMap["Ngay_Bao"] : -1,
     };
 
     const fallbackSupplierNameRaw = String(payload.supplierName || "").trim();
@@ -461,25 +576,40 @@ function submitOrderReceiveBatch(payload) {
       if (!code) continue;
 
       const mode = normalizeMode(entry.mode || payload.mode);
-      let entrySupplierName = String(entry.supplierName || fallbackSupplierNameRaw).trim();
-      let entrySupplierCode = String(entry.supplierCode || fallbackSupplierCodeRaw).trim();
+      let entrySupplierName = String(
+        entry.supplierName || fallbackSupplierNameRaw,
+      ).trim();
+      let entrySupplierCode = String(
+        entry.supplierCode || fallbackSupplierCodeRaw,
+      ).trim();
 
-      if (!entrySupplierName && entrySupplierCode && nameBySupplierCode.has(entrySupplierCode.toLowerCase())) {
-        entrySupplierName = nameBySupplierCode.get(entrySupplierCode.toLowerCase());
+      if (
+        !entrySupplierName &&
+        entrySupplierCode &&
+        nameBySupplierCode.has(entrySupplierCode.toLowerCase())
+      ) {
+        entrySupplierName = nameBySupplierCode.get(
+          entrySupplierCode.toLowerCase(),
+        );
       }
-      if (entrySupplierName && !entrySupplierCode && codeBySupplierName.has(entrySupplierName)) {
+      if (
+        entrySupplierName &&
+        !entrySupplierCode &&
+        codeBySupplierName.has(entrySupplierName)
+      ) {
         entrySupplierCode = codeBySupplierName.get(entrySupplierName);
       }
 
       const isValidSupplier =
-        allowedSuppliers.size === 0 || (entrySupplierName && allowedSuppliers.has(entrySupplierName));
+        allowedSuppliers.size === 0 ||
+        (entrySupplierName && allowedSuppliers.has(entrySupplierName));
       const supplierName = isValidSupplier ? entrySupplierName : "";
       const supplierCode = isValidSupplier ? entrySupplierCode : "";
 
       if (mode === "receive" && allowedSuppliers.size > 0 && !supplierName) {
         return {
           success: false,
-          message: `Người bán / Nhà cung cấp chưa hợp lệ cho mặt hàng "${String(entry.name || code).trim()}".`
+          message: `Người bán / Nhà cung cấp chưa hợp lệ cho mặt hàng "${String(entry.name || code).trim()}".`,
         };
       }
 
@@ -488,14 +618,22 @@ function submitOrderReceiveBatch(payload) {
       const slQuyDoi = round4(qty * factor);
       if (slQuyDoi <= 0) continue;
 
-      const unitPrice = mode === "receive" ? Math.max(round4(entry.unitPrice || 0), 0) : 0;
+      const unitPrice =
+        mode === "receive" ? Math.max(round4(entry.unitPrice || 0), 0) : 0;
       const lineTotal = mode === "receive" ? round4(qty * unitPrice) : 0;
 
       const loaiLabel = mode === "receive" ? "Nhận Hàng" : "Báo Hàng";
-      const deptCode = normalizeDeptCode(entry.deptCode || entry.department || payload.departmentScope || "");
+      const deptCode = normalizeDeptCode(
+        entry.deptCode || entry.department || payload.departmentScope || "",
+      );
       const costGroupCode = String(
-        entry.costGroupCode || payload.costGroupCode || ""
-      ).trim().toUpperCase();
+        entry.costGroupCode || payload.costGroupCode || "",
+      )
+        .trim()
+        .toUpperCase();
+      const noteText = String(
+        entry.note ?? entry.ghiChu ?? entry.dienGiai ?? "",
+      ).trim();
 
       const row = new Array(totalCols).fill("");
       row[colIdx.Timestamp] = now;
@@ -504,7 +642,9 @@ function submitOrderReceiveBatch(payload) {
       row[colIdx.Ma_Hang] = code;
       row[colIdx.Ten_Hang] = String(entry.name || "").trim();
       row[colIdx.SL_Nhap] = qty;
-      row[colIdx.DVT_Nhap] = String(entry.unitLabel || entry.baseUnit || "").trim();
+      row[colIdx.DVT_Nhap] = String(
+        entry.unitLabel || entry.baseUnit || "",
+      ).trim();
       row[colIdx.He_So] = factor;
       row[colIdx.SL_Quy_Doi] = slQuyDoi;
 
@@ -519,7 +659,8 @@ function submitOrderReceiveBatch(payload) {
           row[colIdx.Nguoi_Ban] = supplierName || supplierCode;
         }
         if (colIdx.Ngay_Bao >= 0) {
-          const refDate = normalizeDateISO(entry.orderDate || payload.orderDate) || dateStr;
+          const refDate =
+            normalizeDateISO(entry.orderDate || payload.orderDate) || dateStr;
           row[colIdx.Ngay_Bao] = refDate;
         }
       }
@@ -533,6 +674,9 @@ function submitOrderReceiveBatch(payload) {
       if (colIdx.Nguoi_Thuc_Hien >= 0) {
         row[colIdx.Nguoi_Thuc_Hien] = staffName;
       }
+      if (colIdx.Ghi_Chu >= 0 && noteText) {
+        row[colIdx.Ghi_Chu] = noteText;
+      }
 
       rowsToAppend.push(row);
     }
@@ -542,12 +686,14 @@ function submitOrderReceiveBatch(payload) {
     }
 
     const startRow = txSheet.getLastRow() + 1;
-    txSheet.getRange(startRow, 1, rowsToAppend.length, totalCols).setValues(rowsToAppend);
+    txSheet
+      .getRange(startRow, 1, rowsToAppend.length, totalCols)
+      .setValues(rowsToAppend);
 
     return {
       success: true,
       date: dateStr,
-      savedCount: rowsToAppend.length
+      savedCount: rowsToAppend.length,
     };
   } finally {
     lock.releaseLock();

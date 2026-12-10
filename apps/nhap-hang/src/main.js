@@ -15,6 +15,7 @@ const state = {
   lastCostGroupCode: "",
   pickerKind: "",
   pickerTargetItemCode: "",
+  pickerHighlightIndex: -1,
   sheetSearchKeyword: "",
   quickFilter: "ALL",
   itemGroupFilter: "ALL",
@@ -73,6 +74,7 @@ const el = {
 
 let isSubmittingLock = false;
 let pickerOpen = false;
+let lastPickerTriggerEl = null;
 let rafViewportId = null;
 
 function getTodayISO() {
@@ -171,8 +173,18 @@ function parseValidPrice(rawVal) {
   return roundQty(n);
 }
 
+function isModalOpen() {
+  return Boolean(
+    el.modalBackdrop && !el.modalBackdrop.classList.contains("hidden"),
+  );
+}
+
+function scrollToTopSmooth() {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
 function showModal(title, body, detail = "") {
-  closePickerSheet();
+  closePickerSheet(false);
   el.modalTitle.textContent = title;
   el.modalBody.textContent = body;
   if (detail) {
@@ -183,6 +195,9 @@ function showModal(title, body, detail = "") {
     el.modalDetail.classList.add("hidden");
   }
   el.modalBackdrop.classList.remove("hidden");
+  setTimeout(() => {
+    el.modalOkBtn?.focus();
+  }, 20);
 }
 
 function hideModal() {
@@ -495,6 +510,28 @@ function resolveItemCostGroup(item, draft) {
   return { code: "", name: "" };
 }
 
+function updatePickerKeyboardHighlight(nextIdx) {
+  if (!el.vendorPickerList) return;
+  const buttons = Array.from(
+    el.vendorPickerList.querySelectorAll("button[data-pick-value]"),
+  );
+  if (buttons.length === 0) {
+    state.pickerHighlightIndex = -1;
+    return;
+  }
+  const normalized =
+    ((nextIdx % buttons.length) + buttons.length) % buttons.length;
+  state.pickerHighlightIndex = normalized;
+
+  buttons.forEach((btn, idx) => {
+    const active = idx === normalized;
+    btn.classList.toggle("is-keyboard-active", active);
+    if (active) {
+      btn.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
+
 function renderPickerList() {
   if (!el.vendorPickerList) return;
   const kw = foldVietnamese(state.sheetSearchKeyword);
@@ -531,6 +568,7 @@ function renderPickerList() {
       el.vendorPickerList.innerHTML =
         allRowHtml +
         `<div class="vendor-empty-box">Không tìm thấy nhóm hàng phù hợp.</div>`;
+      state.pickerHighlightIndex = -1;
       return;
     }
 
@@ -554,6 +592,10 @@ function renderPickerList() {
       .join("");
 
     el.vendorPickerList.innerHTML = allRowHtml + rowsHtml;
+    const selIdx = Array.from(
+      el.vendorPickerList.querySelectorAll("button[data-pick-value]"),
+    ).findIndex((b) => b.classList.contains("is-selected"));
+    updatePickerKeyboardHighlight(selIdx >= 0 ? selIdx : 0);
     return;
   }
 
@@ -603,6 +645,7 @@ function renderPickerList() {
       el.vendorPickerList.innerHTML =
         clearRowHtml +
         `<div class="vendor-empty-box">Không tìm thấy nhóm chi phí phù hợp.</div>`;
+      state.pickerHighlightIndex = -1;
       return;
     }
 
@@ -629,6 +672,10 @@ function renderPickerList() {
       .join("");
 
     el.vendorPickerList.innerHTML = clearRowHtml + rowsHtml;
+    const selIdx = Array.from(
+      el.vendorPickerList.querySelectorAll("button[data-pick-value]"),
+    ).findIndex((b) => b.classList.contains("is-selected"));
+    updatePickerKeyboardHighlight(selIdx >= 0 ? selIdx : 0);
     return;
   }
 
@@ -666,6 +713,7 @@ function renderPickerList() {
     el.vendorPickerList.innerHTML =
       clearRowHtml +
       `<div class="vendor-empty-box">Không tìm thấy nhà cung cấp phù hợp.</div>`;
+    state.pickerHighlightIndex = -1;
     return;
   }
 
@@ -695,16 +743,26 @@ function renderPickerList() {
     .join("");
 
   el.vendorPickerList.innerHTML = clearRowHtml + rowsHtml;
+  const selIdx = Array.from(
+    el.vendorPickerList.querySelectorAll("button[data-pick-value]"),
+  ).findIndex((b) => b.classList.contains("is-selected"));
+  updatePickerKeyboardHighlight(selIdx >= 0 ? selIdx : 0);
 }
 
-function openPickerSheet(kind, targetItemCode = "") {
+function openPickerSheet(kind, targetItemCode = "", triggerEl = null) {
   if (kind === "vendor" || kind === "cost") {
     if (state.activeMode !== "RECEIVE" || !targetItemCode) return;
   }
   if (kind === "item_group" && state.activeMode === "SUMMARY") return;
 
+  lastPickerTriggerEl =
+    triggerEl ||
+    (document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null);
   state.pickerKind = kind;
   state.pickerTargetItemCode = targetItemCode;
+  state.pickerHighlightIndex = -1;
   pickerOpen = true;
   state.sheetSearchKeyword = "";
   if (el.vendorSheetSearchInput) {
@@ -718,13 +776,25 @@ function openPickerSheet(kind, targetItemCode = "") {
   }, 20);
 }
 
-function closePickerSheet() {
+function closePickerSheet(restoreFocus = true) {
   pickerOpen = false;
   state.pickerKind = "";
   state.pickerTargetItemCode = "";
+  state.pickerHighlightIndex = -1;
   state.sheetSearchKeyword = "";
   el.vendorBackdrop.classList.add("hidden");
   el.vendorPickerPanel.classList.add("hidden");
+  if (
+    restoreFocus &&
+    lastPickerTriggerEl &&
+    document.contains(lastPickerTriggerEl)
+  ) {
+    const target = lastPickerTriggerEl;
+    lastPickerTriggerEl = null;
+    setTimeout(() => target.focus(), 10);
+  } else {
+    lastPickerTriggerEl = null;
+  }
 }
 
 function applyPickedValue(rawValue) {
@@ -735,10 +805,11 @@ function applyPickedValue(rawValue) {
     const picked = String(rawValue ?? "").trim();
     state.itemGroupFilter =
       !picked || picked.toUpperCase() === "ALL" ? "ALL" : picked;
-    closePickerSheet();
+    closePickerSheet(true);
     renderHeaderControls();
     renderEntriesView();
     renderSummaryView();
+    scrollToTopSmooth();
     return;
   }
 
@@ -765,9 +836,10 @@ function applyPickedValue(rawValue) {
       ...cur,
       costGroupCode: chosenCost,
     };
-    closePickerSheet();
+    closePickerSheet(false);
     renderEntriesView();
     updateStatusCountersAndFooter();
+    focusCardField(code, "qty");
     return;
   }
 
@@ -793,13 +865,23 @@ function applyPickedValue(rawValue) {
       supplierCode: found ? found.code : "",
       supplierName: found ? found.name : "",
     };
-    closePickerSheet();
+    closePickerSheet(false);
     renderEntriesView();
     updateStatusCountersAndFooter();
+    focusCardField(code, "qty");
     return;
   }
 
-  closePickerSheet();
+  closePickerSheet(true);
+}
+
+function focusCardField(code, action) {
+  if (!code || !el.listContainer) return;
+  const selector = `[data-action="${CSS.escape(action)}"][data-code="${CSS.escape(code)}"]`;
+  const target = el.listContainer.querySelector(selector);
+  if (target && typeof target.focus === "function") {
+    target.focus();
+  }
 }
 
 function getScopeItems() {
@@ -1104,6 +1186,18 @@ function scheduleViewportSync() {
   });
 }
 
+function ensureFocusedCardVisible(target) {
+  if (!target || !target.closest) return;
+  if (window.innerWidth >= 900) return;
+  const card = target.closest(".item-card");
+  if (!card || typeof card.scrollIntoView !== "function") return;
+  setTimeout(() => {
+    try {
+      card.scrollIntoView({ block: "center", behavior: "smooth" });
+    } catch (_e) {}
+  }, 180);
+}
+
 function updateStatusCountersAndFooter() {
   const isOrder = state.activeMode === "ORDER";
   const isReceive = state.activeMode === "RECEIVE";
@@ -1202,7 +1296,7 @@ function renderHeaderControls() {
   el.orderStaffBar?.classList.toggle("hidden", !isOrder);
 
   if (isSummary) {
-    closePickerSheet();
+    closePickerSheet(false);
   }
 
   el.viewEntries.classList.toggle("hidden", isSummary);
@@ -1403,7 +1497,7 @@ function renderEntriesView() {
         : "";
       const cardCostBtn = isReceive ? renderCardCostGroupBtn(item, draft) : "";
       const notePlaceholder = isReceive
-        ? "Diễn giải / ghi chú (VD: sửa ổ cắm, vật tư nhỏ...)"
+        ? "Diễn giải / ghi chú..."
         : "Ghi chú thêm cho món báo...";
 
       const noteInputHtml = `
@@ -1419,30 +1513,39 @@ function renderEntriesView() {
         </div>
       `;
 
+      const hasPickers = Boolean(isReceive && (cardVendorBtn || cardCostBtn));
+
       return `
         <article class="item-card${hasDraft ? " drafted" : ""}" data-card-code="${escapeHtml(item.code)}">
           <div class="item-main">
-            <div class="item-meta">
-              <div class="badges">
-                <span class="code-badge">${escapeHtml(item.code)}</span>
-                <span class="cat-text">${escapeHtml(getItemCategoryName(item))}</span>
-                ${statusBadge}
-                ${orderedBadge}
-                ${pendingBadge}
-                ${receivedBadge}
-              </div>
-              <div class="item-name">${escapeHtml(item.name)}</div>
-              ${
-                isReceive && (cardVendorBtn || cardCostBtn)
-                  ? `<div class="item-sub-row">
-                      ${cardVendorBtn}
-                      ${cardCostBtn}
-                    </div>`
-                  : item.department
+            <div class="item-meta${isReceive ? "" : " is-order-meta"}">
+              <div class="item-info-col">
+                <div class="badges">
+                  <span class="code-badge">${escapeHtml(item.code)}</span>
+                  <span class="cat-text">${escapeHtml(getItemCategoryName(item))}</span>
+                  ${statusBadge}
+                  ${orderedBadge}
+                  ${pendingBadge}
+                  ${receivedBadge}
+                </div>
+                <div class="item-name">${escapeHtml(item.name)}</div>
+                ${
+                  !isReceive && item.department
                     ? `<div class="item-sub">${escapeHtml(item.department)}</div>`
                     : ""
-              }
-              ${noteInputHtml}
+                }
+              </div>
+              <div class="item-controls-col">
+                ${
+                  hasPickers
+                    ? `<div class="item-sub-row">
+                        ${cardVendorBtn}
+                        ${cardCostBtn}
+                      </div>`
+                    : ""
+                }
+                ${noteInputHtml}
+              </div>
             </div>
             <div class="qty-box">
               <input
@@ -1821,6 +1924,20 @@ async function handleSubmit() {
   }
 }
 
+function focusNextEntryInput(currentInput) {
+  if (!el.listContainer || !currentInput) return;
+  const inputs = Array.from(
+    el.listContainer.querySelectorAll(
+      'input[data-action="qty"], input[data-action="price"]',
+    ),
+  );
+  const idx = inputs.indexOf(currentInput);
+  if (idx >= 0 && idx + 1 < inputs.length) {
+    inputs[idx + 1].focus();
+    ensureFocusedCardVisible(inputs[idx + 1]);
+  }
+}
+
 function bindEvents() {
   window.addEventListener("resize", scheduleViewportSync);
   if (window.visualViewport) {
@@ -1832,10 +1949,55 @@ function bindEvents() {
     footerObserver.observe(el.appFooter);
   }
 
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (pickerOpen) {
+        e.preventDefault();
+        closePickerSheet(true);
+        return;
+      }
+      if (isModalOpen()) {
+        e.preventDefault();
+        hideModal();
+        return;
+      }
+    }
+
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      if (!pickerOpen && !isModalOpen() && !el.submitBtn.disabled) {
+        e.preventDefault();
+        handleSubmit();
+      }
+      return;
+    }
+
+    if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const active = document.activeElement;
+      const isTyping =
+        active &&
+        (active.tagName === "INPUT" ||
+          active.tagName === "TEXTAREA" ||
+          active.tagName === "SELECT" ||
+          active.isContentEditable);
+      if (
+        !isTyping &&
+        !pickerOpen &&
+        !isModalOpen() &&
+        state.activeMode !== "SUMMARY" &&
+        el.searchInput
+      ) {
+        e.preventDefault();
+        el.searchInput.focus();
+        el.searchInput.select();
+      }
+    }
+  });
+
   document.addEventListener("focusin", (e) => {
     const target = e.target;
     if (target && target.matches("input, select, textarea")) {
       syncBottomSearchOffset();
+      ensureFocusedCardVisible(target);
       setTimeout(syncBottomSearchOffset, 150);
       setTimeout(syncBottomSearchOffset, 350);
     }
@@ -1849,16 +2011,19 @@ function bindEvents() {
     if (!el.dateSelect.value) return;
     state.date = el.dateSelect.value;
     loadData(false);
+    scrollToTopSmooth();
   });
 
   el.todayBtn.addEventListener("click", () => {
     state.date = getTodayISO();
     loadData(false);
+    scrollToTopSmooth();
   });
 
   el.tomorrowBtn.addEventListener("click", () => {
     state.date = addDaysISO(getTodayISO(), 1);
     loadData(false);
+    scrollToTopSmooth();
   });
 
   el.refreshBtn.addEventListener("click", () => loadData(true));
@@ -1868,12 +2033,14 @@ function bindEvents() {
     state.statusFilter = "ALL";
     state.quickFilter = "ALL";
     render();
+    scrollToTopSmooth();
   });
 
   el.tabReceive.addEventListener("click", () => {
     state.activeMode = "RECEIVE";
     state.statusFilter = "ALL";
     render();
+    scrollToTopSmooth();
   });
 
   el.tabSummary.addEventListener("click", () => {
@@ -1881,6 +2048,7 @@ function bindEvents() {
     state.statusFilter = "ALL";
     state.quickFilter = "ALL";
     render();
+    scrollToTopSmooth();
   });
 
   el.staffNameInput?.addEventListener("input", () => {
@@ -1906,6 +2074,29 @@ function bindEvents() {
       state.sheetSearchKeyword = el.vendorSheetSearchInput.value;
       renderPickerList();
     });
+
+    el.vendorSheetSearchInput.addEventListener("keydown", (e) => {
+      if (!pickerOpen) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        updatePickerKeyboardHighlight(state.pickerHighlightIndex + 1);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        updatePickerKeyboardHighlight(state.pickerHighlightIndex - 1);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const buttons = el.vendorPickerList
+          ? Array.from(
+              el.vendorPickerList.querySelectorAll("button[data-pick-value]"),
+            )
+          : [];
+        const pickedBtn =
+          buttons[state.pickerHighlightIndex] || buttons[0] || null;
+        if (pickedBtn) {
+          applyPickedValue(pickedBtn.getAttribute("data-pick-value") ?? "");
+        }
+      }
+    });
   }
 
   if (el.vendorPickerList) {
@@ -1917,16 +2108,16 @@ function bindEvents() {
   }
 
   if (el.vendorCloseBtn) {
-    el.vendorCloseBtn.addEventListener("click", closePickerSheet);
+    el.vendorCloseBtn.addEventListener("click", () => closePickerSheet(true));
   }
 
   if (el.vendorBackdrop) {
-    el.vendorBackdrop.addEventListener("click", closePickerSheet);
+    el.vendorBackdrop.addEventListener("click", () => closePickerSheet(true));
   }
 
   if (el.itemGroupPickerBtn) {
     el.itemGroupPickerBtn.addEventListener("click", () => {
-      openPickerSheet("item_group");
+      openPickerSheet("item_group", "", el.itemGroupPickerBtn);
     });
   }
 
@@ -1953,6 +2144,7 @@ function bindEvents() {
     if (!btn) return;
     state.statusFilter = btn.getAttribute("data-status") || "ALL";
     render();
+    scrollToTopSmooth();
   });
 
   if (el.quickFilterRow) {
@@ -1962,6 +2154,7 @@ function bindEvents() {
       state.quickFilter = btn.getAttribute("data-quick") || "ALL";
       updateStatusCountersAndFooter();
       renderEntriesView();
+      scrollToTopSmooth();
     });
   }
 
@@ -1973,18 +2166,30 @@ function bindEvents() {
     clearSuggestedPriceIfNeeded(e.target);
   });
 
+  el.listContainer.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target;
+    if (!target || !target.matches) return;
+    if (
+      target.matches('input[data-action="qty"], input[data-action="price"]')
+    ) {
+      e.preventDefault();
+      focusNextEntryInput(target);
+    }
+  });
+
   el.listContainer.addEventListener("click", (e) => {
     const vendorBtn = e.target.closest("button[data-action='pick-vendor']");
     if (vendorBtn) {
       const code = vendorBtn.getAttribute("data-code");
-      if (code) openPickerSheet("vendor", code);
+      if (code) openPickerSheet("vendor", code, vendorBtn);
       return;
     }
 
     const costBtn = e.target.closest("button[data-action='pick-cost']");
     if (costBtn) {
       const code = costBtn.getAttribute("data-code");
-      if (code) openPickerSheet("cost", code);
+      if (code) openPickerSheet("cost", code, costBtn);
       return;
     }
 
@@ -2019,6 +2224,9 @@ function bindEvents() {
 
       renderEntriesView();
       updateStatusCountersAndFooter();
+      if (window.innerWidth >= 900) {
+        focusCardField(code, "price");
+      }
       return;
     }
 

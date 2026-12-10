@@ -17,6 +17,8 @@ import {
   buildVendorShortTitle,
   getCardSelectedVendor,
   getDraftKey,
+  getRemainingToReceiveBaseQty,
+  shouldHideFillRemaining,
   getSuggestedReceiveUnitQty,
   getItemCategoryName,
   getCostGroupOptionsForItem,
@@ -147,15 +149,18 @@ export function renderEntriesView(
 
       const ordered = roundQty(item.orderedBaseQty);
       const received = roundQty(item.receivedBaseQty);
-      const pendingOrder = roundQty(item.pendingOrderQty);
-      const hasOrderActivity = ordered > 0 || pendingOrder > 0;
+      const remainingToReceive = getRemainingToReceiveBaseQty(item);
+      const hideFill = shouldHideFillRemaining(item);
+      const hasOrderActivity = ordered > 0 || remainingToReceive > 0;
 
       const statusBadge = isReceive
-        ? received > 0
-          ? `<span class="badge-done">Đã có phiếu nhận</span>`
-          : hasOrderActivity
-            ? `<span class="badge-warn">Chờ nhận</span>`
-            : ""
+        ? received > 0 && hideFill
+          ? `<span class="badge-done">Đã nhận đủ</span>`
+          : received > 0
+            ? `<span class="badge-done">Đã có phiếu nhận</span>`
+            : hasOrderActivity
+              ? `<span class="badge-warn">Chờ nhận</span>`
+              : ""
         : ordered > 0
           ? `<span class="badge-done">Đã báo</span>`
           : `<span class="badge-warn">Chưa báo</span>`;
@@ -165,8 +170,8 @@ export function renderEntriesView(
           ? `<span class="badge-info">Báo ngày: ${escapeHtml(formatQty(ordered))} ${escapeHtml(item.baseUnit)}</span>`
           : "";
       const pendingBadge =
-        isReceive && pendingOrder > 0
-          ? `<span class="badge-warn">Tồn báo chưa nhận: ${escapeHtml(formatQty(pendingOrder))} ${escapeHtml(item.baseUnit)}</span>`
+        isReceive && remainingToReceive > 0
+          ? `<span class="badge-warn">Tồn báo chưa nhận: ${escapeHtml(formatQty(remainingToReceive))} ${escapeHtml(item.baseUnit)}</span>`
           : "";
       const receivedBadge =
         isReceive && received > 0
@@ -188,11 +193,11 @@ export function renderEntriesView(
           : `<div class="unit-hint">ĐVT: <strong>${escapeHtml(item.baseUnit)}</strong></div>`;
 
       const suggestedUnitQty =
-        isReceive && !hasDraft
+        isReceive && !hasDraft && !hideFill
           ? getSuggestedReceiveUnitQty(item, activeUnit)
           : 0;
       const fillPendingBtn =
-        isReceive && suggestedUnitQty > 0 && !hasDraft
+        isReceive && !hideFill && suggestedUnitQty > 0 && !hasDraft
           ? `<button type="button" class="fill-pending-btn" data-action="fill-suggested" data-code="${escapeHtml(item.code)}">Điền tồn (${escapeHtml(formatQty(suggestedUnitQty))})</button>`
           : "";
 

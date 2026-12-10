@@ -163,11 +163,48 @@ export function getDefaultPriceText(item) {
   return p > 0 ? formatQty(p) : "";
 }
 
+/**
+ * Tính tồn còn lại cần nhận trên ngày/đơn đang chọn:
+ * - Hỗ trợ báo nhiều lần và nhận nhiều lần (đã cộng dồn ở backend)
+ * - Khi có báo ngày (ordered > 0): tồn còn lại = Math.max(0, ordered - received)
+ * - Khi báo = nhận hoặc đã nhận đủ: trả về 0 để ẩn "Điền tồn"
+ * - Khi không có báo ngày nhưng có tồn nhận lũy kế trễ hạn (cumPendingReceiveQty): bảo lưu tồn nhận
+ */
+export function getRemainingToReceiveBaseQty(item) {
+  if (!item) return 0;
+  const ordered = roundQty(item.orderedBaseQty);
+  const received = roundQty(
+    item.receivedBaseQty !== undefined
+      ? item.receivedBaseQty
+      : item.receivedOnDateQty,
+  );
+  const cumPending = roundQty(
+    item.cumPendingReceiveQty !== undefined
+      ? item.cumPendingReceiveQty
+      : item.pendingOrderQty,
+  );
+
+  if (ordered > 0) {
+    return roundQty(Math.max(0, ordered - received));
+  }
+
+  if (item.remainingOnDateQty !== undefined) {
+    const remDate = roundQty(item.remainingOnDateQty);
+    if (remDate > 0) return remDate;
+  }
+
+  return roundQty(Math.max(0, cumPending));
+}
+
+export function shouldHideFillRemaining(item) {
+  if (!item) return true;
+  if (item.hideFillRemaining === true) return true;
+  return getRemainingToReceiveBaseQty(item) <= 0;
+}
+
 export function getSuggestedReceiveBaseQty(item) {
-  const pending = roundQty(item && item.pendingOrderQty);
-  if (pending > 0) return pending;
-  const ordered = roundQty(item && item.orderedBaseQty);
-  return ordered > 0 ? ordered : 0;
+  if (!item || shouldHideFillRemaining(item)) return 0;
+  return getRemainingToReceiveBaseQty(item);
 }
 
 export function getSuggestedReceiveUnitQty(item, activeUnit) {
@@ -339,13 +376,13 @@ export function getFilteredItems() {
     if (!matchStatus) return false;
 
     if (isReceive) {
-      const pending = roundQty(item.pendingOrderQty);
+      const rem = getRemainingToReceiveBaseQty(item);
       const ordered = roundQty(item.orderedBaseQty);
       if (state.quickFilter === "HAS_ORDER") {
-        return pending > 0 || ordered > 0;
+        return rem > 0 || ordered > 0;
       }
       if (state.quickFilter === "PENDING_ONLY") {
-        return pending > 0;
+        return rem > 0;
       }
     }
 
@@ -356,9 +393,9 @@ export function getFilteredItems() {
 
   return filtered
     .map((item, idx) => {
-      const pending = roundQty(item.pendingOrderQty);
+      const rem = getRemainingToReceiveBaseQty(item);
       const ordered = roundQty(item.orderedBaseQty);
-      const priority = pending > 0 ? 0 : ordered > 0 ? 1 : 2;
+      const priority = rem > 0 ? 0 : ordered > 0 ? 1 : 2;
       return { item, idx, priority };
     })
     .sort((a, b) => a.priority - b.priority || a.idx - b.idx)

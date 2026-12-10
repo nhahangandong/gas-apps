@@ -13,7 +13,7 @@ const DEFAULT_MOCK_DATA = {
       note: "Cty có hóa đơn",
       taxOrId: "",
       address: "",
-      phone: ""
+      phone: "",
     },
     {
       code: "XANH ĐỨC",
@@ -25,8 +25,8 @@ const DEFAULT_MOCK_DATA = {
       note: "Hộ kinh doanh",
       taxOrId: "",
       address: "",
-      phone: ""
-    }
+      phone: "",
+    },
   ],
   items: [
     {
@@ -37,10 +37,10 @@ const DEFAULT_MOCK_DATA = {
       baseUnit: "Kg",
       units: [
         { label: "Kg", factor: 1, isBase: true, isDefault: false },
-        { label: "Khay (5Kg)", factor: 5, isBase: false, isDefault: true }
+        { label: "Khay (5Kg)", factor: 5, isBase: false, isDefault: true },
       ],
       orderedBaseQty: 12,
-      receivedBaseQty: 0
+      receivedBaseQty: 0,
     },
     {
       code: "HH-B-002",
@@ -50,7 +50,7 @@ const DEFAULT_MOCK_DATA = {
       baseUnit: "Kg",
       units: [{ label: "Kg", factor: 1, isBase: true, isDefault: false }],
       orderedBaseQty: 0,
-      receivedBaseQty: 0
+      receivedBaseQty: 0,
     },
     {
       code: "HH-B-003",
@@ -60,10 +60,10 @@ const DEFAULT_MOCK_DATA = {
       baseUnit: "Lít",
       units: [
         { label: "Lít", factor: 1, isBase: true, isDefault: false },
-        { label: "Can (18L)", factor: 18, isBase: false, isDefault: true }
+        { label: "Can (18L)", factor: 18, isBase: false, isDefault: true },
       ],
       orderedBaseQty: 0,
-      receivedBaseQty: 0
+      receivedBaseQty: 0,
     },
     {
       code: "HH-S-001",
@@ -73,10 +73,10 @@ const DEFAULT_MOCK_DATA = {
       baseUnit: "Lít",
       units: [
         { label: "Lít", factor: 1, isBase: true, isDefault: false },
-        { label: "Keg (30L)", factor: 30, isBase: false, isDefault: true }
+        { label: "Keg (30L)", factor: 30, isBase: false, isDefault: true },
       ],
       orderedBaseQty: 0,
-      receivedBaseQty: 0
+      receivedBaseQty: 0,
     },
     {
       code: "HH-S-002",
@@ -86,12 +86,17 @@ const DEFAULT_MOCK_DATA = {
       baseUnit: "Chai",
       units: [
         { label: "Chai", factor: 1, isBase: true, isDefault: false },
-        { label: "Thùng (24 chai)", factor: 24, isBase: false, isDefault: true }
+        {
+          label: "Thùng (24 chai)",
+          factor: 24,
+          isBase: false,
+          isDefault: true,
+        },
       ],
       orderedBaseQty: 0,
-      receivedBaseQty: 0
-    }
-  ]
+      receivedBaseQty: 0,
+    },
+  ],
 };
 
 function loadMockTxStore() {
@@ -128,21 +133,33 @@ function mockGetDailyOrderReceiveData(targetDate, _forceRefresh) {
     }
     if (row.mode === "receive") {
       addedByCode[code].receivedBaseQty = round4(
-        addedByCode[code].receivedBaseQty + round4(row.convertedQty)
+        addedByCode[code].receivedBaseQty + round4(row.convertedQty),
       );
     } else {
       addedByCode[code].orderedBaseQty = round4(
-        addedByCode[code].orderedBaseQty + round4(row.convertedQty)
+        addedByCode[code].orderedBaseQty + round4(row.convertedQty),
       );
     }
   }
 
   const items = DEFAULT_MOCK_DATA.items.map((item) => {
-    const extra = addedByCode[item.code] || { orderedBaseQty: 0, receivedBaseQty: 0 };
+    const extra = addedByCode[item.code] || {
+      orderedBaseQty: 0,
+      receivedBaseQty: 0,
+    };
+    const orderedBaseQty = round4(item.orderedBaseQty + extra.orderedBaseQty);
+    const receivedBaseQty = round4(
+      item.receivedBaseQty + extra.receivedBaseQty,
+    );
+    const remainingOnDateQty = round4(
+      Math.max(0, orderedBaseQty - receivedBaseQty),
+    );
     return {
       ...item,
-      orderedBaseQty: round4(item.orderedBaseQty + extra.orderedBaseQty),
-      receivedBaseQty: round4(item.receivedBaseQty + extra.receivedBaseQty)
+      orderedBaseQty,
+      receivedBaseQty,
+      remainingOnDateQty,
+      hideFillRemaining: remainingOnDateQty <= 0,
     };
   });
 
@@ -159,7 +176,7 @@ function mockGetDailyOrderReceiveData(targetDate, _forceRefresh) {
     departments: [...DEFAULT_MOCK_DATA.departments],
     items,
     vendors: activeVendors,
-    suppliers
+    suppliers,
   };
 }
 
@@ -196,7 +213,7 @@ function mockSubmitOrderReceiveBatch(payload) {
       qty: entry.qty,
       unitLabel: entry.unitLabel,
       factor: entry.factor,
-      convertedQty: entry.convertedQty
+      convertedQty: entry.convertedQty,
     });
   }
 
@@ -206,7 +223,7 @@ function mockSubmitOrderReceiveBatch(payload) {
     success: true,
     date: dateStr,
     savedCount: entries.length,
-    supplierName
+    supplierName,
   };
 }
 
@@ -239,15 +256,22 @@ function invokeGas(fnName, args = []) {
       window.google.script.run
         .withSuccessHandler((res) => resolve(res))
         .withFailureHandler((err) =>
-          reject(new Error(err && err.message ? err.message : String(err)))
-        )[fnName](...args);
+          reject(new Error(err && err.message ? err.message : String(err))),
+        )
+        [fnName](...args);
     } catch (err) {
       reject(err);
     }
   });
 }
 
-export async function callGas(fnName, args = [], retries = 2, delayMs = 1200, onRetry = null) {
+export async function callGas(
+  fnName,
+  args = [],
+  retries = 2,
+  delayMs = 1200,
+  onRetry = null,
+) {
   let lastErr = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {

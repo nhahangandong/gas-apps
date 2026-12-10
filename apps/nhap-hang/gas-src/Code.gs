@@ -124,6 +124,11 @@ function getItemGroupColIdx_(itemMap) {
   return undefined;
 }
 
+function addToBucket_(mapObj, key, val) {
+  if (!key) return;
+  mapObj[key] = round4((mapObj[key] || 0) + round4(val));
+}
+
 function getDailyOrderReceiveData(targetDate) {
   const ss = getTargetSpreadsheet();
   const dateStr = getDefaultDateISO(targetDate);
@@ -210,12 +215,23 @@ function getDailyOrderReceiveData(targetDate) {
     }
   }
 
+  // Tổng hợp theo mã trong ngày (hỗ trợ báo nhiều lần, nhận nhiều lần)
   const orderedOnDateByCode = {};
-  const receivedForOrderDateByCode = {};
   const receivedOnDateByCode = {};
+  const receivedForOrderDateByCode = {};
   const receivedValueOnDateByCode = {};
+  const receiptCountOnDateByCode = {};
+
+  // Tổng hợp lũy kế để bảo lưu tồn nhận khi hàng về trễ vài hôm sau
   const cumOrderedUpToDateByCode = {};
   const cumReceivedUpToDateByCode = {};
+
+  // Phân tách theo Nguoi_Ban và Nhom_Chi_Phi trong ngày đang xem
+  const orderedByCodeVendor = {};
+  const receivedByCodeVendor = {};
+  const orderedByCodeCostGroup = {};
+  const receivedByCodeCostGroup = {};
+
   const latestPriceByCode = {};
   const activeMonthsByCode = {};
 
@@ -225,10 +241,13 @@ function getDailyOrderReceiveData(targetDate) {
     const hasPriceCol = typeof txMap["Don_Gia"] === "number";
     const hasTotalCol = typeof txMap["Thanh_Tien"] === "number";
     const hasQtyCol = typeof txMap["SL_Nhap"] === "number";
+    const hasVendorCol = typeof txMap["Nguoi_Ban"] === "number";
+    const hasCostGroupCol = typeof txMap["Nhom_Chi_Phi"] === "number";
     const typeColIdx =
       typeof txMap["Loai_Giao_Dich"] === "number"
         ? txMap["Loai_Giao_Dich"]
         : txMap["Loai"];
+
     const txRows = txSheet
       .getRange(2, 1, txSheet.getLastRow() - 1, txSheet.getLastColumn())
       .getValues();
@@ -251,27 +270,61 @@ function getDailyOrderReceiveData(targetDate) {
       const slQuyDoi = round4(r[txMap["SL_Quy_Doi"]]);
       if (slQuyDoi <= 0) continue;
 
+      const vendorName = hasVendorCol
+        ? String(r[txMap["Nguoi_Ban"]] ?? "").trim()
+        : "";
+      const costGroupCode = hasCostGroupCol
+        ? String(r[txMap["Nhom_Chi_Phi"]] ?? "")
+            .trim()
+            .toUpperCase()
+        : "";
+
       if (mode === "order") {
         if (rowDate === dateStr) {
-          orderedOnDateByCode[code] = round4(
-            (orderedOnDateByCode[code] || 0) + slQuyDoi,
-          );
+          addToBucket_(orderedOnDateByCode, code, slQuyDoi);
+          if (vendorName) {
+            addToBucket_(
+              orderedByCodeVendor,
+              `${code}||${vendorName}`,
+              slQuyDoi,
+            );
+          }
+          if (costGroupCode) {
+            addToBucket_(
+              orderedByCodeCostGroup,
+              `${code}||${costGroupCode}`,
+              slQuyDoi,
+            );
+          }
         }
         if (rowDate <= dateStr) {
-          cumOrderedUpToDateByCode[code] = round4(
-            (cumOrderedUpToDateByCode[code] || 0) + slQuyDoi,
-          );
+          addToBucket_(cumOrderedUpToDateByCode, code, slQuyDoi);
         }
       } else {
         const rawPrice = hasPriceCol ? Number(r[txMap["Don_Gia"]]) : 0;
-        if (isFinite(rawPrice) && rawPrice > 0) {
+        if (rowDate <= dateStr && isFinite(rawPrice) && rawPrice > 0) {
           latestPriceByCode[code] = round4(rawPrice);
         }
 
         if (rowDate === dateStr) {
-          receivedOnDateByCode[code] = round4(
-            (receivedOnDateByCode[code] || 0) + slQuyDoi,
-          );
+          receiptCountOnDateByCode[code] =
+            (receiptCountOnDateByCode[code] || 0) + 1;
+          addToBucket_(receivedOnDateByCode, code, slQuyDoi);
+
+          if (vendorName) {
+            addToBucket_(
+              receivedByCodeVendor,
+              `${code}||${vendorName}`,
+              slQuyDoi,
+            );
+          }
+          if (costGroupCode) {
+            addToBucket_(
+              receivedByCodeCostGroup,
+              `${code}||${costGroupCode}`,
+              slQuyDoi,
+            );
+          }
 
           const rawQty = hasQtyCol ? Number(r[txMap["SL_Nhap"]]) : 0;
           const rawTotal = hasTotalCol ? Number(r[txMap["Thanh_Tien"]]) : 0;
@@ -286,31 +339,19 @@ function getDailyOrderReceiveData(targetDate) {
                 : 0;
 
           if (lineVal > 0) {
-            receivedValueOnDateByCode[code] = round4(
-              (receivedValueOnDateByCode[code] || 0) + lineVal,
-            );
+            addToBucket_(receivedValueOnDateByCode, code, lineVal);
           }
         }
 
         if (rowDate <= dateStr) {
-          cumReceivedUpToDateByCode[code] = round4(
-            (cumReceivedUpToDateByCode[code] || 0) + slQuyDoi,
-          );
+          addToBucket_(cumReceivedUpToDateByCode, code, slQuyDoi);
         }
 
         const refOrderDate = hasOrderRefCol
           ? normalizeDateISO(r[txMap["Ngay_Bao"]])
           : "";
-        if (refOrderDate) {
-          if (refOrderDate === dateStr && rowDate >= dateStr) {
-            receivedForOrderDateByCode[code] = round4(
-              (receivedForOrderDateByCode[code] || 0) + slQuyDoi,
-            );
-          }
-        } else if (rowDate === dateStr) {
-          receivedForOrderDateByCode[code] = round4(
-            (receivedForOrderDateByCode[code] || 0) + slQuyDoi,
-          );
+        if (refOrderDate && refOrderDate === dateStr && rowDate >= dateStr) {
+          addToBucket_(receivedForOrderDateByCode, code, slQuyDoi);
         }
       }
     }
@@ -364,21 +405,34 @@ function getDailyOrderReceiveData(targetDate) {
     const units = [{ label: baseUnit, factor: 1, isBase: true }, ...extraUnits];
 
     const orderedBaseQty = round4(orderedOnDateByCode[code] || 0);
+    const receivedOnDateQty = round4(receivedOnDateByCode[code] || 0);
     const receivedForSelectedOrder = round4(
       receivedForOrderDateByCode[code] || 0,
     );
-    const receivedOnSelectedDate = round4(receivedOnDateByCode[code] || 0);
+
+    // Nếu báo ngày dateStr nhưng nhận trễ sang ngày sau (qua Ngay_Bao), tính đủ phần nhận cho ngày báo đó
     const receivedBaseQty = round4(
-      Math.max(receivedForSelectedOrder, receivedOnSelectedDate),
+      Math.max(receivedOnDateQty, receivedForSelectedOrder),
     );
     const receivedValue = round4(receivedValueOnDateByCode[code] || 0);
-    const pendingOrderQty = round4(
-      Math.max(
-        0,
-        (cumOrderedUpToDateByCode[code] || 0) -
-          (cumReceivedUpToDateByCode[code] || 0),
-      ),
+
+    // Bảo lưu tồn nhận lũy kế đến dateStr khi báo hôm trước nhưng vài hôm sau mới nhận
+    const cumOrderedQty = round4(cumOrderedUpToDateByCode[code] || 0);
+    const cumReceivedQty = round4(cumReceivedUpToDateByCode[code] || 0);
+    const cumPendingReceiveQty = round4(
+      Math.max(0, cumOrderedQty - cumReceivedQty),
     );
+
+    // Tồn của ngày/đơn đang chọn
+    const remainingOnDateQty = round4(
+      Math.max(0, orderedBaseQty - receivedBaseQty),
+    );
+
+    // Ẩn nút "Điền tồn" khi không còn tồn cần nhận trên ngày/đơn đang chọn
+    const hideFillRemaining = remainingOnDateQty <= 0;
+
+    // Giữ pendingOrderQty tương thích ngược với frontend cũ
+    const pendingOrderQty = cumPendingReceiveQty;
     const lastUnitPrice = round4(latestPriceByCode[code] || 0);
 
     items.push({
@@ -394,8 +448,13 @@ function getDailyOrderReceiveData(targetDate) {
       activeMonths,
       isActiveInMonth,
       orderedBaseQty,
+      receivedOnDateQty,
       receivedBaseQty,
       receivedValue,
+      receiptCountOnDate: receiptCountOnDateByCode[code] || 0,
+      remainingOnDateQty,
+      cumPendingReceiveQty,
+      hideFillRemaining,
       pendingOrderQty,
       lastUnitPrice,
       _sort: isFinite(sortOrder) ? sortOrder : 999,
@@ -459,6 +518,12 @@ function getDailyOrderReceiveData(targetDate) {
     items: cleanItems,
     vendors,
     suppliers,
+    breakdown: {
+      orderedByCodeVendor,
+      receivedByCodeVendor,
+      orderedByCodeCostGroup,
+      receivedByCodeCostGroup,
+    },
   };
 }
 

@@ -8,6 +8,7 @@ import {
   getItemUnits,
   getDefaultUnitIndex,
   getSuggestedReceiveUnitQty,
+  shouldHideFillRemaining,
 } from "./state.js";
 import {
   setStaffNameValue,
@@ -317,7 +318,7 @@ export function bindAppEvents(
       const code = suggestBtn.getAttribute("data-code");
       if (!code) return;
       const item = state.items.find((i) => i.code === code);
-      if (!item) return;
+      if (!item || shouldHideFillRemaining(item)) return;
 
       const units = getItemUnits(item);
       const key = getDraftKey(code, state.activeMode);

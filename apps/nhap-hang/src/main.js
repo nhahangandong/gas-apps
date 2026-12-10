@@ -337,6 +337,23 @@ function getDefaultPriceText(item) {
   return p > 0 ? formatQty(p) : "";
 }
 
+function getSuggestedReceiveBaseQty(item) {
+  const pending = roundQty(item && item.pendingOrderQty);
+  if (pending > 0) return pending;
+  const ordered = roundQty(item && item.orderedBaseQty);
+  return ordered > 0 ? ordered : 0;
+}
+
+function getSuggestedReceiveUnitQty(item, activeUnit) {
+  const baseSuggested = getSuggestedReceiveBaseQty(item);
+  if (baseSuggested <= 0) return 0;
+  const factor = Math.max(
+    roundQty((activeUnit && activeUnit.factor) || 1),
+    0.0001,
+  );
+  return roundQty(baseSuggested / factor);
+}
+
 function isItemDone(item, mode) {
   if (mode === "RECEIVE") {
     return (
@@ -731,7 +748,7 @@ function applyPickedValue(rawValue) {
     const cur = state.drafts[draftKey] || {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, "RECEIVE") : 0,
-      unitPrice: item ? getDefaultPriceText(item) : "",
+      unitPrice: undefined,
       note: "",
       costGroupCode: "",
       supplierKey: "",
@@ -760,7 +777,7 @@ function applyPickedValue(rawValue) {
     const cur = state.drafts[draftKey] || {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, "RECEIVE") : 0,
-      unitPrice: item ? getDefaultPriceText(item) : "",
+      unitPrice: undefined,
       note: "",
       costGroupCode: "",
       supplierKey: "",
@@ -921,6 +938,13 @@ function getSummaryItems() {
   return base;
 }
 
+function getEffectivePriceText(item, draft) {
+  if (draft && draft.unitPrice !== undefined) {
+    return String(draft.unitPrice ?? "");
+  }
+  return getDefaultPriceText(item);
+}
+
 function getPendingEntries() {
   if (state.activeMode === "SUMMARY") return [];
   const entries = [];
@@ -935,7 +959,9 @@ function getPendingEntries() {
     const activeUnit = units[draft.unitIndex || 0] || units[0];
     const factor = Math.max(roundQty(activeUnit.factor || 1), 0.0001);
     const unitPrice =
-      state.activeMode === "RECEIVE" ? parseValidPrice(draft.unitPrice) : 0;
+      state.activeMode === "RECEIVE"
+        ? parseValidPrice(getEffectivePriceText(item, draft))
+        : 0;
     const lineTotal =
       state.activeMode === "RECEIVE" ? roundQty(qty * unitPrice) : 0;
 
@@ -1274,7 +1300,7 @@ function renderEntriesView() {
       const draft = state.drafts[draftKey] || {
         qty: "",
         unitIndex: getDefaultUnitIndex(item, state.activeMode),
-        unitPrice: getDefaultPriceText(item),
+        unitPrice: undefined,
         note: "",
         costGroupCode: "",
         supplierKey: "",
@@ -1287,7 +1313,18 @@ function renderEntriesView() {
       const factor = Math.max(roundQty(activeUnit.factor || 1), 0.0001);
       const convertedQty = hasDraft ? roundQty(validQty * factor) : 0;
       const showConvert = hasDraft && factor !== 1;
-      const priceVal = parseValidPrice(draft.unitPrice);
+
+      const hasTouchedPrice = draft && draft.unitPrice !== undefined;
+      const suggestedPriceText =
+        !hasTouchedPrice && roundQty(item.lastUnitPrice) > 0
+          ? formatQty(item.lastUnitPrice)
+          : "";
+      const priceInputValue = hasTouchedPrice
+        ? String(draft.unitPrice ?? "")
+        : suggestedPriceText;
+      const isSuggestedPrice = !hasTouchedPrice && suggestedPriceText !== "";
+
+      const priceVal = parseValidPrice(getEffectivePriceText(item, draft));
       const lineTotal =
         hasDraft && priceVal > 0 ? roundQty(validQty * priceVal) : 0;
 
@@ -1333,9 +1370,13 @@ function renderEntriesView() {
             </select>`
           : `<div class="unit-hint">ĐVT: <strong>${escapeHtml(item.baseUnit)}</strong></div>`;
 
+      const suggestedUnitQty =
+        isReceive && !hasDraft
+          ? getSuggestedReceiveUnitQty(item, activeUnit)
+          : 0;
       const fillPendingBtn =
-        isReceive && pendingOrder > 0 && !hasDraft
-          ? `<button type="button" class="fill-pending-btn" data-action="fill-pending" data-code="${escapeHtml(item.code)}">Điền tồn (${escapeHtml(formatQty(pendingOrder))})</button>`
+        isReceive && suggestedUnitQty > 0 && !hasDraft
+          ? `<button type="button" class="fill-pending-btn" data-action="fill-suggested" data-code="${escapeHtml(item.code)}">Điền tồn (${escapeHtml(formatQty(suggestedUnitQty))})</button>`
           : "";
 
       const priceControl = isReceive
@@ -1347,8 +1388,8 @@ function renderEntriesView() {
             placeholder="Đơn giá"
             class="qty-input price-input"
             data-action="price"
-            data-code="${escapeHtml(item.code)}"
-            value="${escapeHtml(draft.unitPrice ?? "")}"
+            data-code="${escapeHtml(item.code)}"${isSuggestedPrice ? ' data-suggested-price="1"' : ""}
+            value="${escapeHtml(priceInputValue)}"
           />`
         : "";
 
@@ -1544,7 +1585,7 @@ function syncCardLiveState(code) {
   const draft = state.drafts[getDraftKey(code, state.activeMode)] || {
     qty: "",
     unitIndex: getDefaultUnitIndex(item, state.activeMode),
-    unitPrice: getDefaultPriceText(item),
+    unitPrice: undefined,
     note: "",
     costGroupCode: "",
   };
@@ -1554,7 +1595,7 @@ function syncCardLiveState(code) {
   const factor = Math.max(roundQty(activeUnit.factor || 1), 0.0001);
   const convertedQty = hasDraft ? roundQty(validQty * factor) : 0;
   const showConvert = hasDraft && factor !== 1;
-  const priceVal = parseValidPrice(draft.unitPrice);
+  const priceVal = parseValidPrice(getEffectivePriceText(item, draft));
   const lineTotal =
     state.activeMode === "RECEIVE" && hasDraft && priceVal > 0
       ? roundQty(validQty * priceVal)
@@ -1577,6 +1618,38 @@ function syncCardLiveState(code) {
       lineTotal > 0 ? `Thành tiền: ${escapeHtml(formatQty(lineTotal))}` : "";
     totalEl.classList.toggle("hidden", lineTotal <= 0);
   }
+}
+
+function clearSuggestedPriceIfNeeded(target) {
+  if (
+    !target ||
+    !target.matches ||
+    !target.matches("input.price-input[data-suggested-price='1']")
+  ) {
+    return;
+  }
+  const code = target.getAttribute("data-code");
+  if (!code) return;
+
+  target.removeAttribute("data-suggested-price");
+  target.value = "";
+
+  const item = state.items.find((i) => i.code === code);
+  const key = getDraftKey(code, state.activeMode);
+  const cur = state.drafts[key] || {
+    qty: "",
+    unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
+    unitPrice: "",
+    note: "",
+    costGroupCode: "",
+    supplierKey: "",
+    supplierCode: "",
+    supplierName: "",
+  };
+
+  state.drafts[key] = { ...cur, unitPrice: "" };
+  syncCardLiveState(code);
+  updateStatusCountersAndFooter();
 }
 
 async function loadData(forceRefresh = false) {
@@ -1892,6 +1965,14 @@ function bindEvents() {
     });
   }
 
+  el.listContainer.addEventListener("pointerdown", (e) => {
+    clearSuggestedPriceIfNeeded(e.target);
+  });
+
+  el.listContainer.addEventListener("focusin", (e) => {
+    clearSuggestedPriceIfNeeded(e.target);
+  });
+
   el.listContainer.addEventListener("click", (e) => {
     const vendorBtn = e.target.closest("button[data-action='pick-vendor']");
     if (vendorBtn) {
@@ -1904,6 +1985,40 @@ function bindEvents() {
     if (costBtn) {
       const code = costBtn.getAttribute("data-code");
       if (code) openPickerSheet("cost", code);
+      return;
+    }
+
+    const suggestBtn = e.target.closest("button[data-action='fill-suggested']");
+    if (suggestBtn) {
+      const code = suggestBtn.getAttribute("data-code");
+      if (!code) return;
+      const item = state.items.find((i) => i.code === code);
+      if (!item) return;
+
+      const units = getItemUnits(item);
+      const key = getDraftKey(code, state.activeMode);
+      const cur = state.drafts[key] || {};
+      const unitIdx = Number.isInteger(cur.unitIndex)
+        ? cur.unitIndex
+        : getDefaultUnitIndex(item, "RECEIVE");
+      const activeUnit = units[unitIdx] || units[0];
+      const suggestedQty = getSuggestedReceiveUnitQty(item, activeUnit);
+      if (suggestedQty <= 0) return;
+
+      state.drafts[key] = {
+        ...cur,
+        qty: formatQty(suggestedQty),
+        unitIndex: unitIdx,
+        unitPrice: cur.unitPrice,
+        note: cur.note ?? "",
+        costGroupCode: cur.costGroupCode ?? "",
+        supplierKey: cur.supplierKey ?? "",
+        supplierCode: cur.supplierCode ?? "",
+        supplierName: cur.supplierName ?? "",
+      };
+
+      renderEntriesView();
+      updateStatusCountersAndFooter();
       return;
     }
 
@@ -1927,7 +2042,7 @@ function bindEvents() {
       ...cur,
       qty: formatQty(pendingBase),
       unitIndex,
-      unitPrice: cur.unitPrice ?? getDefaultPriceText(item),
+      unitPrice: cur.unitPrice,
       note: cur.note ?? "",
       costGroupCode: cur.costGroupCode ?? "",
       supplierKey: cur.supplierKey ?? "",
@@ -1952,7 +2067,7 @@ function bindEvents() {
     const cur = state.drafts[key] || {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
-      unitPrice: item ? getDefaultPriceText(item) : "",
+      unitPrice: undefined,
       note: "",
       costGroupCode: "",
       supplierKey: "",
@@ -1969,6 +2084,7 @@ function bindEvents() {
         state.drafts[key] = { ...cur, qty: val };
       }
     } else if (action === "price") {
+      target.removeAttribute("data-suggested-price");
       state.drafts[key] = { ...cur, unitPrice: target.value };
     } else if (action === "note") {
       state.drafts[key] = { ...cur, note: target.value };
@@ -1991,7 +2107,7 @@ function bindEvents() {
     const cur = state.drafts[key] || {
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
-      unitPrice: item ? getDefaultPriceText(item) : "",
+      unitPrice: undefined,
       note: "",
       costGroupCode: "",
       supplierKey: "",

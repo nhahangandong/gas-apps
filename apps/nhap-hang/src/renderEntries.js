@@ -1,14 +1,22 @@
+import { escapeHtml, formatQty } from "@gas-apps/shared-core/format";
+import {
+  parseValidQty,
+  parseValidPrice,
+} from "@gas-apps/shared-core/dateAndNumber";
+import {
+  getItemUnits,
+  getDefaultUnitIndex,
+  getUnitFactor,
+  calcConvertedQty,
+  calcLineTotal,
+  formatConversionHint,
+} from "@gas-apps/shared-core/units";
 import {
   state,
   roundQty,
-  formatQty,
-  parseValidQty,
-  parseValidPrice,
   buildVendorShortTitle,
   getCardSelectedVendor,
   getDraftKey,
-  getItemUnits,
-  getDefaultUnitIndex,
   getSuggestedReceiveUnitQty,
   getItemCategoryName,
   getCostGroupOptionsForItem,
@@ -16,15 +24,6 @@ import {
   getFilteredItems,
   getEffectivePriceText,
 } from "./state.js";
-
-function escapeHtml(str) {
-  return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function renderCardVendorPickerBtn(item, draft) {
   if (state.vendors.length === 0) return "";
@@ -128,8 +127,8 @@ export function renderEntriesView(
       const activeUnit = units[draft.unitIndex] || units[0];
       const validQty = parseValidQty(draft.qty);
       const hasDraft = validQty !== null;
-      const factor = Math.max(roundQty(activeUnit.factor || 1), 0.0001);
-      const convertedQty = hasDraft ? roundQty(validQty * factor) : 0;
+      const factor = getUnitFactor(activeUnit);
+      const convertedQty = hasDraft ? calcConvertedQty(validQty, factor) : 0;
       const showConvert = hasDraft && factor !== 1;
 
       const hasTouchedPrice = draft && draft.unitPrice !== undefined;
@@ -144,7 +143,7 @@ export function renderEntriesView(
 
       const priceVal = parseValidPrice(getEffectivePriceText(item, draft));
       const lineTotal =
-        hasDraft && priceVal > 0 ? roundQty(validQty * priceVal) : 0;
+        hasDraft && priceVal > 0 ? calcLineTotal(validQty, priceVal) : 0;
 
       const ordered = roundQty(item.orderedBaseQty);
       const received = roundQty(item.receivedBaseQty);
@@ -287,7 +286,7 @@ export function renderEntriesView(
               ${priceControl}
               ${fillPendingBtn}
               <div class="convert-hint${showConvert ? "" : " hidden"}" data-convert-code="${escapeHtml(item.code)}">
-                ${showConvert ? `Quy đổi: ${escapeHtml(formatQty(convertedQty))} ${escapeHtml(item.baseUnit)}` : ""}
+                ${showConvert ? escapeHtml(formatConversionHint(convertedQty, item.baseUnit)) : ""}
               </div>
               ${totalHint}
             </div>
@@ -320,13 +319,13 @@ export function syncCardLiveState(el, code) {
   const activeUnit = units[draft.unitIndex] || units[0];
   const validQty = parseValidQty(draft.qty);
   const hasDraft = validQty !== null;
-  const factor = Math.max(roundQty(activeUnit.factor || 1), 0.0001);
-  const convertedQty = hasDraft ? roundQty(validQty * factor) : 0;
+  const factor = getUnitFactor(activeUnit);
+  const convertedQty = hasDraft ? calcConvertedQty(validQty, factor) : 0;
   const showConvert = hasDraft && factor !== 1;
   const priceVal = parseValidPrice(getEffectivePriceText(item, draft));
   const lineTotal =
     state.activeMode === "RECEIVE" && hasDraft && priceVal > 0
-      ? roundQty(validQty * priceVal)
+      ? calcLineTotal(validQty, priceVal)
       : 0;
 
   card.classList.toggle("drafted", hasDraft);
@@ -335,7 +334,7 @@ export function syncCardLiveState(el, code) {
   );
   if (convertEl) {
     convertEl.textContent = showConvert
-      ? `Quy đổi: ${escapeHtml(formatQty(convertedQty))} ${item.baseUnit}`
+      ? formatConversionHint(convertedQty, item.baseUnit)
       : "";
     convertEl.classList.toggle("hidden", !showConvert);
   }
@@ -343,7 +342,7 @@ export function syncCardLiveState(el, code) {
   const totalEl = card.querySelector(`[data-total-code="${CSS.escape(code)}"]`);
   if (totalEl) {
     totalEl.textContent =
-      lineTotal > 0 ? `Thành tiền: ${escapeHtml(formatQty(lineTotal))}` : "";
+      lineTotal > 0 ? `Thành tiền: ${formatQty(lineTotal)}` : "";
     totalEl.classList.toggle("hidden", lineTotal <= 0);
   }
 }

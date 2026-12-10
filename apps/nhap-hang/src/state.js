@@ -1,30 +1,37 @@
-export function getTodayISO() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
+import {
+  foldVietnamese,
+  roundQty,
+  formatQty,
+  formatMoney,
+} from "@gas-apps/shared-core/format";
+import {
+  getTodayISO,
+  addDaysISO,
+  parseValidQty,
+  parseValidPrice,
+} from "@gas-apps/shared-core/dateAndNumber";
+import {
+  getItemUnits,
+  getDefaultUnitIndex,
+  getUnitFactor,
+  calcConvertedQty,
+  calcReverseUnitQty,
+  calcLineTotal,
+} from "@gas-apps/shared-core/units";
+import { buildDraftKey } from "@gas-apps/shared-core/drafts";
 
-export function addDaysISO(isoDate, deltaDays) {
-  const parts = String(isoDate || getTodayISO())
-    .split("-")
-    .map(Number);
-  const dt = new Date(parts[0] || 2026, (parts[1] || 1) - 1, parts[2] || 1);
-  dt.setDate(dt.getDate() + deltaDays);
-  const y = dt.getFullYear();
-  const m = String(dt.getMonth() + 1).padStart(2, "0");
-  const d = String(dt.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-export function foldVietnamese(str) {
-  return String(str ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
+export {
+  getTodayISO,
+  addDaysISO,
+  foldVietnamese,
+  roundQty,
+  formatQty,
+  formatMoney,
+  parseValidQty,
+  parseValidPrice,
+  getItemUnits,
+  getDefaultUnitIndex,
+};
 
 export function normalizeDeptKey(rawDept) {
   const s = String(rawDept ?? "")
@@ -44,45 +51,6 @@ export function normalizeDeptKey(rawDept) {
     return "QL";
   if (s === "ALL" || s === "TẤT CẢ" || s === "TAT CA") return "ALL";
   return s;
-}
-
-export function roundQty(num) {
-  const n = Number(num);
-  return isFinite(n) ? Math.round(n * 10000) / 10000 : 0;
-}
-
-export function formatQty(val) {
-  const n = roundQty(val);
-  return Number.isInteger(n)
-    ? String(n)
-    : String(n)
-        .replace(/(\.\d*?[1-9])0+$/, "$1")
-        .replace(/\.0+$/, "");
-}
-
-export function formatMoney(val) {
-  const n = Math.round(Number(val) || 0);
-  return n.toLocaleString("vi-VN");
-}
-
-export function parseValidQty(rawVal) {
-  const s = String(rawVal ?? "")
-    .trim()
-    .replace(",", ".");
-  if (s === "") return null;
-  const n = parseFloat(s);
-  if (!isFinite(n) || n <= 0) return null;
-  return roundQty(n);
-}
-
-export function parseValidPrice(rawVal) {
-  const s = String(rawVal ?? "")
-    .trim()
-    .replace(",", ".");
-  if (s === "") return 0;
-  const n = parseFloat(s);
-  if (!isFinite(n) || n < 0) return 0;
-  return roundQty(n);
 }
 
 export const state = {
@@ -187,24 +155,7 @@ export function getCardSelectedVendor(item, draft) {
 }
 
 export function getDraftKey(code, mode) {
-  return `${state.date}::${mode}::${code}`;
-}
-
-export function getItemUnits(item) {
-  if (Array.isArray(item.units) && item.units.length > 0) {
-    return item.units;
-  }
-  return [{ label: item.baseUnit || "", factor: 1, isBase: true }];
-}
-
-export function getDefaultUnitIndex(item, mode) {
-  const units = getItemUnits(item);
-  if (mode === "RECEIVE") {
-    const idx = units.findIndex((u) => u.isDefault);
-    return idx >= 0 ? idx : 0;
-  }
-  const baseIdx = units.findIndex((u) => u.isBase);
-  return baseIdx >= 0 ? baseIdx : 0;
+  return buildDraftKey([state.date, mode, code]);
 }
 
 export function getDefaultPriceText(item) {
@@ -222,11 +173,7 @@ export function getSuggestedReceiveBaseQty(item) {
 export function getSuggestedReceiveUnitQty(item, activeUnit) {
   const baseSuggested = getSuggestedReceiveBaseQty(item);
   if (baseSuggested <= 0) return 0;
-  const factor = Math.max(
-    roundQty((activeUnit && activeUnit.factor) || 1),
-    0.0001,
-  );
-  return roundQty(baseSuggested / factor);
+  return calcReverseUnitQty(baseSuggested, getUnitFactor(activeUnit));
 }
 
 export function isItemDone(item, mode) {
@@ -503,13 +450,13 @@ export function getPendingEntries() {
 
     const units = getItemUnits(item);
     const activeUnit = units[draft.unitIndex || 0] || units[0];
-    const factor = Math.max(roundQty(activeUnit.factor || 1), 0.0001);
+    const factor = getUnitFactor(activeUnit);
     const unitPrice =
       state.activeMode === "RECEIVE"
         ? parseValidPrice(getEffectivePriceText(item, draft))
         : 0;
     const lineTotal =
-      state.activeMode === "RECEIVE" ? roundQty(qty * unitPrice) : 0;
+      state.activeMode === "RECEIVE" ? calcLineTotal(qty, unitPrice) : 0;
 
     const deptName = String(item.department || "").trim();
     const deptCode = normalizeDeptKey(item.deptCode || deptName);
@@ -536,7 +483,7 @@ export function getPendingEntries() {
       unitLabel: activeUnit.label || item.baseUnit || "",
       qty,
       factor,
-      convertedQty: roundQty(qty * factor),
+      convertedQty: calcConvertedQty(qty, factor),
       unitPrice,
       lineTotal,
       note,

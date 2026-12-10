@@ -1,20 +1,14 @@
 import {
-  state,
-  roundQty,
+  escapeHtml,
   formatQty,
   formatMoney,
+} from "@gas-apps/shared-core/format";
+import {
+  state,
+  roundQty,
   getItemCategoryName,
   getSummaryItems,
 } from "./state.js";
-
-function escapeHtml(str) {
-  return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 export function renderSummaryView(el, { onScheduleViewport = null } = {}) {
   const items = getSummaryItems();

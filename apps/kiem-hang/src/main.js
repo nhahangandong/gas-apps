@@ -1,6 +1,8 @@
 import "./style.css";
 import { callGas } from "./gasClient.js";
 
+const STAFF_STORAGE_KEY = "kk_staff_name";
+
 const state = {
   activeView: "count",
   inventory: null,
@@ -134,6 +136,34 @@ function syncStaffClearButton() {
   );
 }
 
+function isTypingElement(target) {
+  if (!target || !(target instanceof Element)) return false;
+  if (target.closest("input, textarea, select, [contenteditable='true']")) {
+    return true;
+  }
+  return Boolean(target.isContentEditable);
+}
+
+function focusQuickSearch() {
+  if (!el.searchInput) return;
+  if (el.bottomSearchBar) {
+    el.bottomSearchBar.classList.remove("hidden");
+  }
+  el.searchInput.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  el.searchInput.focus({ preventScroll: true });
+  if (el.searchInput.value) {
+    el.searchInput.select();
+  }
+}
+
+function syncSearchPlaceholderHint() {
+  if (!el.searchInput) return;
+  const isDesktop = window.matchMedia("(min-width: 600px)").matches;
+  el.searchInput.placeholder = isDesktop
+    ? "Tìm tên hoặc mã mặt hàng... (Ctrl+K hoặc /)"
+    : "Tìm tên hoặc mã mặt hàng...";
+}
+
 function getPeriodsList() {
   const set = new Set([
     ...(state.inventory && Array.isArray(state.inventory.periods)
@@ -151,11 +181,47 @@ function getAllItems() {
     : [];
 }
 
+function getItemBaseUnit(item) {
+  if (!item) return "";
+  const explicit = String(item.baseUnit || item.unit || "").trim();
+  if (explicit) return explicit;
+  const baseObj =
+    Array.isArray(item.units) &&
+    item.units.find((u) => u && (u.isBase || Number(u.factor) === 1));
+  return baseObj ? String(baseObj.label || "").trim() : "";
+}
+
 function getItemUnits(item) {
+  const baseUnit = getItemBaseUnit(item);
   if (Array.isArray(item.units) && item.units.length > 0) {
     return item.units;
   }
-  return [{ label: item.unit || "", factor: 1, isBase: true }];
+  return [{ label: baseUnit, factor: 1, isBase: true }];
+}
+
+function computeDraftCalc(item, draft) {
+  const units = getItemUnits(item);
+  const safeDraft = draft || { qty: "", mode: "add", unitIndex: 0 };
+  const activeUnit = units[safeDraft.unitIndex] || units[0];
+  const validQty = parseValidQty(safeDraft.qty);
+  const hasDraft = validQty !== null;
+  const factor =
+    roundQty(activeUnit && activeUnit.factor) > 0
+      ? roundQty(activeUnit.factor)
+      : 1;
+  const convertedQty = hasDraft ? roundQty(validQty * factor) : 0;
+  const showConvert = hasDraft && (Number(factor) !== 1 || units.length > 1);
+
+  return {
+    units,
+    activeUnit,
+    validQty,
+    hasDraft,
+    factor,
+    convertedQty,
+    showConvert,
+    baseUnit: getItemBaseUnit(item) || (activeUnit && activeUnit.label) || "",
+  };
 }
 
 function getDeptItems() {
@@ -217,11 +283,9 @@ function getScopeItems() {
 
 function getFilteredItems() {
   return getScopeItems().filter((item) => {
-    const matchStatus =
-      state.statusFilter === "ALL" ||
-      (state.statusFilter === "COUNTED" && Boolean(item.isCounted)) ||
-      (state.statusFilter === "UNCOUNTED" && !item.isCounted);
-    return matchStatus;
+    if (state.statusFilter === "COUNTED") return Boolean(item.isCounted);
+    if (state.statusFilter === "UNCOUNTED") return !item.isCounted;
+    return true;
   });
 }
 
@@ -233,20 +297,21 @@ function getPendingEntries() {
     const qty = parseValidQty(d.qty);
     if (qty === null) continue;
     const item = itemsByCode.get(code);
-    const units = item
-      ? getItemUnits(item)
-      : [{ label: item ? item.unit : "", factor: 1 }];
+    const units = item ? getItemUnits(item) : [{ label: "", factor: 1 }];
     const activeUnit = units[d.unitIndex || 0] || units[0];
     const factor =
       roundQty(activeUnit.factor) > 0 ? roundQty(activeUnit.factor) : 1;
+    const baseUnit =
+      getItemBaseUnit(item) || (activeUnit && activeUnit.label) || "";
+    const unitLabel = activeUnit.label || baseUnit || "";
 
     entries.push({
       code,
       name: (item && item.name) || code,
       qty,
       factor,
-      unitLabel: activeUnit.label || "",
-      baseUnit: (item && item.unit) || activeUnit.label || "",
+      unitLabel,
+      baseUnit,
       department:
         (item && item.department) ||
         (state.deptFilter !== "ALL" ? state.deptFilter : ""),
@@ -269,11 +334,11 @@ function openDraftsPreviewModal() {
   }
 
   const lines = pending.map((e, idx) => {
-    const unitPart = `${formatQty(e.qty)} ${e.unitLabel || e.baseUnit}`;
+    const unitPart = `${formatQty(e.qty)} ${e.unitLabel || e.baseUnit} (×${formatQty(e.factor)})`;
     const convPart =
       e.factor !== 1 && e.baseUnit
         ? ` → ${formatQty(e.convertedQty)} ${e.baseUnit}`
-        : "";
+        : ` [${e.baseUnit || "-"}]`;
     const modePart = e.mode === "overwrite" ? " [Ghi đè]" : "";
     return `${idx + 1}. ${e.name} (${e.code}): ${unitPart}${convPart}${modePart}`;
   });
@@ -313,7 +378,6 @@ function updateStatusCountersAndFooter() {
   const isCountView = state.activeView === "count";
   el.appFooter.classList.toggle("hidden", !isCountView);
   if (el.bottomSearchBar) {
-    // el.bottomSearchBar.classList.toggle("hidden", !isCountView);
     el.bottomSearchBar.classList.remove("hidden");
   }
 }
@@ -384,9 +448,9 @@ function renderCountView() {
         <button type="button" id="inlineRetryBtn" class="retry-btn">Thử tải lại</button>
       </div>
     `;
-    const retryBtn = document.getElementById("inlineRetryBtn");
-    if (retryBtn)
-      retryBtn.addEventListener("click", () =>
+    document
+      .getElementById("inlineRetryBtn")
+      ?.addEventListener("click", () =>
         loadInventory(state.selectedPeriod, true),
       );
     return;
@@ -400,29 +464,22 @@ function renderCountView() {
 
   el.listContainer.innerHTML = items
     .map((item) => {
-      const units = getItemUnits(item);
       const draft = state.drafts[item.code] || {
         qty: "",
         mode: "add",
         unitIndex: 0,
       };
-      const activeUnit = units[draft.unitIndex] || units[0];
-      const validQty = parseValidQty(draft.qty);
-      const hasDraft = validQty !== null;
-      const convertedQty = hasDraft
-        ? roundQty(validQty * roundQty(activeUnit.factor || 1))
-        : 0;
-      const showConvert =
-        hasDraft && (Number(activeUnit.factor) !== 1 || units.length > 1);
+      const calc = computeDraftCalc(item, draft);
+      const baseUnitLabel = calc.baseUnit || "-";
 
       const statusBadge = item.isCounted
-        ? `<span class="counted-badge">Đã đếm: ${escapeHtml(item.countedQty)} ${escapeHtml(item.unit)}</span>`
+        ? `<span class="counted-badge">Đã đếm: ${escapeHtml(formatQty(item.countedQty))} ${escapeHtml(baseUnitLabel)}</span>`
         : `<span class="uncounted-badge">Chưa đếm</span>`;
 
       const unitControl =
-        units.length > 1
+        calc.units.length > 1
           ? `<select class="unit-select" data-action="unit" data-code="${escapeHtml(item.code)}">
-              ${units
+              ${calc.units
                 .map(
                   (u, idx) =>
                     `<option value="${idx}"${idx === Number(draft.unitIndex || 0) ? " selected" : ""}>${escapeHtml(
@@ -431,7 +488,7 @@ function renderCountView() {
                 )
                 .join("")}
             </select>`
-          : `<div class="unit-hint">ĐVT: <strong>${escapeHtml(item.unit)}</strong></div>`;
+          : `<div class="unit-hint">ĐVT chuẩn: <strong>${escapeHtml(baseUnitLabel)}</strong></div>`;
 
       const modeBar = item.isCounted
         ? `<div class="mode-bar">
@@ -441,7 +498,7 @@ function renderCountView() {
                 <input type="radio" name="mode_${escapeHtml(item.code)}" value="add" ${
                   draft.mode !== "overwrite" ? "checked" : ""
                 } data-action="mode" data-code="${escapeHtml(item.code)}" />
-                <span>Cộng (+${escapeHtml(item.countedQty)})</span>
+                <span>Cộng (+${escapeHtml(formatQty(item.countedQty))})</span>
               </label>
               <label style="color: var(--rose-text); font-weight: 600;">
                 <input type="radio" name="mode_${escapeHtml(item.code)}" value="overwrite" ${
@@ -454,7 +511,7 @@ function renderCountView() {
         : "";
 
       return `
-        <article class="item-card${hasDraft ? " drafted" : ""}" data-card-code="${escapeHtml(item.code)}">
+        <article class="item-card${calc.hasDraft ? " drafted" : ""}" data-card-code="${escapeHtml(item.code)}">
           <div class="item-main">
             <div class="item-meta">
               <div class="badges">
@@ -463,7 +520,7 @@ function renderCountView() {
                 ${statusBadge}
               </div>
               <div class="item-name">${escapeHtml(item.name)}</div>
-              <div class="item-sub">${escapeHtml(item.department || "Chưa phân bộ phận")}</div>
+              <div class="item-sub">${escapeHtml(item.department || "Chưa phân bộ phận")} • ĐVT chuẩn: <strong>${escapeHtml(baseUnitLabel)}</strong></div>
             </div>
             <div class="qty-box">
               <input
@@ -478,8 +535,8 @@ function renderCountView() {
                 value="${escapeHtml(draft.qty)}"
               />
               ${unitControl}
-              <div class="convert-hint${showConvert ? "" : " hidden"}" data-convert-code="${escapeHtml(item.code)}">
-                ${showConvert ? `Quy đổi: ${convertedQty} ${escapeHtml(item.unit)}` : ""}
+              <div class="convert-hint${calc.showConvert ? "" : " hidden"}" data-convert-code="${escapeHtml(item.code)}">
+                ${calc.showConvert ? `Quy đổi: ${formatQty(calc.convertedQty)} ${escapeHtml(baseUnitLabel)}` : ""}
               </div>
             </div>
           </div>
@@ -511,8 +568,9 @@ function renderHistoryView() {
   }
 
   el.historyContainer.innerHTML = countedItems
-    .map(
-      (item) => `
+    .map((item) => {
+      const baseUnitLabel = getItemBaseUnit(item);
+      return `
         <div class="item-card history-row">
           <div class="item-meta">
             <div class="badges">
@@ -523,11 +581,11 @@ function renderHistoryView() {
             <div class="item-name">${escapeHtml(item.name)}</div>
           </div>
           <div class="history-qty">
-            ${escapeHtml(item.countedQty)} <span>${escapeHtml(item.unit)}</span>
+            ${escapeHtml(formatQty(item.countedQty))} <span>${escapeHtml(baseUnitLabel)}</span>
           </div>
         </div>
-      `,
-    )
+      `;
+    })
     .join("");
 }
 
@@ -545,26 +603,18 @@ function syncCardLiveState(code) {
   const item = getAllItems().find((i) => i.code === code);
   if (!item) return;
 
-  const units = getItemUnits(item);
   const draft = state.drafts[code] || { qty: "", mode: "add", unitIndex: 0 };
-  const activeUnit = units[draft.unitIndex] || units[0];
-  const validQty = parseValidQty(draft.qty);
-  const hasDraft = validQty !== null;
-  const convertedQty = hasDraft
-    ? roundQty(validQty * roundQty(activeUnit.factor || 1))
-    : 0;
-  const showConvert =
-    hasDraft && (Number(activeUnit.factor) !== 1 || units.length > 1);
+  const calc = computeDraftCalc(item, draft);
 
-  card.classList.toggle("drafted", hasDraft);
+  card.classList.toggle("drafted", calc.hasDraft);
   const convertEl = card.querySelector(
     `[data-convert-code="${CSS.escape(code)}"]`,
   );
   if (convertEl) {
-    convertEl.textContent = showConvert
-      ? `Quy đổi: ${convertedQty} ${item.unit}`
+    convertEl.textContent = calc.showConvert
+      ? `Quy đổi: ${formatQty(calc.convertedQty)} ${calc.baseUnit}`
       : "";
-    convertEl.classList.toggle("hidden", !showConvert);
+    convertEl.classList.toggle("hidden", !calc.showConvert);
   }
 }
 
@@ -644,7 +694,7 @@ async function handleSubmit() {
   el.staffNameInput.classList.remove("input-error");
   state.staffName = cleanStaff;
   try {
-    localStorage.setItem("kk_staff_name", cleanStaff);
+    localStorage.setItem(STAFF_STORAGE_KEY, cleanStaff);
   } catch (_e) {}
 
   state.submitting = true;
@@ -664,7 +714,7 @@ async function handleSubmit() {
         .slice(0, 8)
         .map(
           (e) =>
-            `• ${e.name}: ${e.convertedQty} ${e.baseUnit} (${e.mode === "overwrite" ? "Ghi đè" : "Cộng thêm"})`,
+            `• ${e.name}: ${formatQty(e.qty)} ${e.unitLabel} (×${formatQty(e.factor)}) → ${formatQty(e.convertedQty)} ${e.baseUnit} (${e.mode === "overwrite" ? "Ghi đè" : "Cộng thêm"})`,
         )
         .join("\n");
       const extra =
@@ -696,6 +746,47 @@ async function handleSubmit() {
 }
 
 function bindEvents() {
+  window.addEventListener("resize", syncSearchPlaceholderHint, {
+    passive: true,
+  });
+  syncSearchPlaceholderHint();
+
+  window.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || state.submitting) return;
+    if (el.modalBackdrop && !el.modalBackdrop.classList.contains("hidden")) {
+      return;
+    }
+
+    const key = e.key.toLowerCase();
+    const isModK = (e.ctrlKey || e.metaKey) && !e.altKey && key === "k";
+    const isSlash =
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      e.key === "/" &&
+      !isTypingElement(e.target);
+
+    if (isModK || isSlash) {
+      e.preventDefault();
+      focusQuickSearch();
+      return;
+    }
+
+    if (e.key === "Escape" && document.activeElement === el.searchInput) {
+      if (state.searchQuery) {
+        e.preventDefault();
+        state.searchQuery = "";
+        el.searchInput.value = "";
+        el.clearSearchBtn.classList.add("hidden");
+        updateStatusCountersAndFooter();
+        renderCountView();
+        renderHistoryView();
+      } else {
+        el.searchInput.blur();
+      }
+    }
+  });
+
   window.addEventListener(
     "scroll",
     () => {
@@ -775,15 +866,13 @@ function bindEvents() {
     syncStaffClearButton();
   });
 
-  if (el.clearStaffBtn) {
-    el.clearStaffBtn.addEventListener("click", () => {
-      state.staffName = "";
-      el.staffNameInput.value = "";
-      el.staffNameInput.classList.remove("input-error");
-      syncStaffClearButton();
-      el.staffNameInput.focus();
-    });
-  }
+  el.clearStaffBtn?.addEventListener("click", () => {
+    state.staffName = "";
+    el.staffNameInput.value = "";
+    el.staffNameInput.classList.remove("input-error");
+    syncStaffClearButton();
+    el.staffNameInput.focus();
+  });
 
   el.deptSelect.addEventListener("change", () => {
     state.deptFilter = el.deptSelect.value;
@@ -863,9 +952,7 @@ function bindEvents() {
     }
   });
 
-  if (el.previewDraftsBtn) {
-    el.previewDraftsBtn.addEventListener("click", openDraftsPreviewModal);
-  }
+  el.previewDraftsBtn?.addEventListener("click", openDraftsPreviewModal);
 
   el.clearDraftsBtn.addEventListener("click", () => {
     state.drafts = {};
@@ -880,7 +967,7 @@ function bindEvents() {
 }
 
 try {
-  const savedStaff = localStorage.getItem("kk_staff_name");
+  const savedStaff = localStorage.getItem(STAFF_STORAGE_KEY);
   if (savedStaff) {
     state.staffName = savedStaff;
     el.staffNameInput.value = savedStaff;
@@ -890,4 +977,3 @@ try {
 bindEvents();
 render();
 loadInventory("", false);
-// ```[cite: 7]

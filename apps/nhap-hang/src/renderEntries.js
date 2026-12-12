@@ -25,6 +25,7 @@ import {
   resolveItemCostGroup,
   getFilteredItems,
   getEffectivePriceText,
+  hasDraftActivity,
 } from "./state.js";
 
 function renderCardVendorPickerBtn(item, draft) {
@@ -72,6 +73,51 @@ function renderCardCostGroupBtn(item, draft) {
       <span class="card-vendor-label">${escapeHtml(label)}</span>
       <span class="card-vendor-caret">▾</span>
     </button>
+  `;
+}
+
+function calcLiveAdjustDeltaBaseQty(item, draft) {
+  if (!item) return 0;
+  const ordered = roundQty(item.orderedBaseQty);
+  if (ordered <= 0) return 0;
+
+  const received = roundQty(
+    item.receivedBaseQty !== undefined
+      ? item.receivedBaseQty
+      : item.receivedOnDateQty,
+  );
+  const units = getItemUnits(item);
+  const activeUnit = units[(draft && draft.unitIndex) || 0] || units[0];
+  const factor = getUnitFactor(activeUnit);
+  const validQty = draft ? parseValidQty(draft.qty) : null;
+  const addedReceived =
+    validQty !== null ? calcConvertedQty(validQty, factor) : 0;
+  const totalReceived = roundQty(received + addedReceived);
+
+  return roundQty(totalReceived - ordered);
+}
+
+function renderAdjustOrderBtn(item, draft, adjustDelta) {
+  const ordered = roundQty(item.orderedBaseQty);
+  const isActive = Boolean(draft && draft.autoAdjust);
+  const showAdjustBtn =
+    ordered > 0 && (roundQty(adjustDelta) !== 0 || isActive);
+  if (!showAdjustBtn) return "";
+
+  const deltaText = `${adjustDelta > 0 ? "+" : ""}${formatQty(adjustDelta)}`;
+  const btnLabel = isActive
+    ? `✓ Đã cân (${deltaText})`
+    : `Cân báo (${deltaText})`;
+
+  return `
+    <button
+      type="button"
+      class="adjust-order-btn${isActive ? " is-active" : ""}"
+      data-action="toggle-adjust"
+      data-code="${escapeHtml(item.code)}"
+      aria-pressed="${isActive ? "true" : "false"}"
+      aria-label="Cân bằng số báo cho ${escapeHtml(item.name)}"
+    >${escapeHtml(btnLabel)}</button>
   `;
 }
 
@@ -125,13 +171,15 @@ export function renderEntriesView(
         supplierKey: "",
         supplierCode: "",
         supplierName: "",
+        autoAdjust: false,
       };
       const activeUnit = units[draft.unitIndex] || units[0];
       const validQty = parseValidQty(draft.qty);
-      const hasDraft = validQty !== null;
+      const hasDraft = hasDraftActivity(draft);
       const factor = getUnitFactor(activeUnit);
-      const convertedQty = hasDraft ? calcConvertedQty(validQty, factor) : 0;
-      const showConvert = hasDraft && factor !== 1;
+      const convertedQty =
+        validQty !== null ? calcConvertedQty(validQty, factor) : 0;
+      const showConvert = validQty !== null && factor !== 1;
 
       const hasTouchedPrice = draft && draft.unitPrice !== undefined;
       const suggestedPriceText =
@@ -145,12 +193,14 @@ export function renderEntriesView(
 
       const priceVal = parseValidPrice(getEffectivePriceText(item, draft));
       const lineTotal =
-        hasDraft && priceVal > 0 ? calcLineTotal(validQty, priceVal) : 0;
+        validQty !== null && priceVal > 0
+          ? calcLineTotal(validQty, priceVal)
+          : 0;
 
       const ordered = roundQty(item.orderedBaseQty);
       const received = roundQty(item.receivedBaseQty);
       const remainingToReceive = getRemainingToReceiveBaseQty(item);
-      const hideFill = shouldHideFillRemaining(item);
+      const hideFill = shouldHideFillRemaining(item, draft);
       const hasOrderActivity = ordered > 0 || remainingToReceive > 0;
 
       const statusBadge = isReceive
@@ -170,7 +220,7 @@ export function renderEntriesView(
           ? `<span class="badge-info">Báo ngày: ${escapeHtml(formatQty(ordered))} ${escapeHtml(item.baseUnit)}</span>`
           : "";
       const pendingBadge =
-        isReceive && remainingToReceive > 0
+        isReceive && remainingToReceive > 0 && !draft.autoAdjust
           ? `<span class="badge-warn">Tồn báo chưa nhận: ${escapeHtml(formatQty(remainingToReceive))} ${escapeHtml(item.baseUnit)}</span>`
           : "";
       const receivedBadge =
@@ -193,13 +243,20 @@ export function renderEntriesView(
           : `<div class="unit-hint">ĐVT: <strong>${escapeHtml(item.baseUnit)}</strong></div>`;
 
       const suggestedUnitQty =
-        isReceive && !hasDraft && !hideFill
-          ? getSuggestedReceiveUnitQty(item, activeUnit)
+        isReceive && validQty === null && !hideFill
+          ? getSuggestedReceiveUnitQty(item, activeUnit, draft)
           : 0;
       const fillPendingBtn =
-        isReceive && !hideFill && suggestedUnitQty > 0 && !hasDraft
+        isReceive && !hideFill && suggestedUnitQty > 0 && validQty === null
           ? `<button type="button" class="fill-pending-btn" data-action="fill-suggested" data-code="${escapeHtml(item.code)}">Điền tồn (${escapeHtml(formatQty(suggestedUnitQty))})</button>`
           : "";
+
+      const adjustDelta = isReceive
+        ? calcLiveAdjustDeltaBaseQty(item, draft)
+        : 0;
+      const adjustOrderBtn = isReceive
+        ? renderAdjustOrderBtn(item, draft, adjustDelta)
+        : "";
 
       const priceControl = isReceive
         ? `<input
@@ -290,6 +347,7 @@ export function renderEntriesView(
               ${unitControl}
               ${priceControl}
               ${fillPendingBtn}
+              ${adjustOrderBtn}
               <div class="convert-hint${showConvert ? "" : " hidden"}" data-convert-code="${escapeHtml(item.code)}">
                 ${showConvert ? escapeHtml(formatConversionHint(convertedQty, item.baseUnit)) : ""}
               </div>
@@ -320,16 +378,18 @@ export function syncCardLiveState(el, code) {
     unitPrice: undefined,
     note: "",
     costGroupCode: "",
+    autoAdjust: false,
   };
   const activeUnit = units[draft.unitIndex] || units[0];
   const validQty = parseValidQty(draft.qty);
-  const hasDraft = validQty !== null;
+  const hasDraft = hasDraftActivity(draft);
   const factor = getUnitFactor(activeUnit);
-  const convertedQty = hasDraft ? calcConvertedQty(validQty, factor) : 0;
-  const showConvert = hasDraft && factor !== 1;
+  const convertedQty =
+    validQty !== null ? calcConvertedQty(validQty, factor) : 0;
+  const showConvert = validQty !== null && factor !== 1;
   const priceVal = parseValidPrice(getEffectivePriceText(item, draft));
   const lineTotal =
-    state.activeMode === "RECEIVE" && hasDraft && priceVal > 0
+    state.activeMode === "RECEIVE" && validQty !== null && priceVal > 0
       ? calcLineTotal(validQty, priceVal)
       : 0;
 
@@ -349,5 +409,31 @@ export function syncCardLiveState(el, code) {
     totalEl.textContent =
       lineTotal > 0 ? `Thành tiền: ${formatQty(lineTotal)}` : "";
     totalEl.classList.toggle("hidden", lineTotal <= 0);
+  }
+
+  if (state.activeMode === "RECEIVE") {
+    const qtyBox = card.querySelector(".qty-box");
+    const adjustDelta = calcLiveAdjustDeltaBaseQty(item, draft);
+    const nextBtnHtml = renderAdjustOrderBtn(item, draft, adjustDelta);
+    const existingBtn = card.querySelector(
+      'button[data-action="toggle-adjust"]',
+    );
+
+    if (nextBtnHtml) {
+      if (existingBtn) {
+        existingBtn.outerHTML = nextBtnHtml;
+      } else if (qtyBox) {
+        const convertHintEl = qtyBox.querySelector(
+          `[data-convert-code="${CSS.escape(code)}"]`,
+        );
+        if (convertHintEl) {
+          convertHintEl.insertAdjacentHTML("beforebegin", nextBtnHtml);
+        } else {
+          qtyBox.insertAdjacentHTML("beforeend", nextBtnHtml);
+        }
+      }
+    } else if (existingBtn) {
+      existingBtn.remove();
+    }
   }
 }

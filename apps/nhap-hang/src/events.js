@@ -9,6 +9,7 @@ import {
   getDefaultUnitIndex,
   getSuggestedReceiveUnitQty,
   shouldHideFillRemaining,
+  hasDraftActivity,
 } from "./state.js";
 import {
   setStaffNameValue,
@@ -299,6 +300,33 @@ export function bindAppEvents(
   });
 
   el.listContainer?.addEventListener("click", (e) => {
+    const adjustBtn = e.target.closest("button[data-action='toggle-adjust']");
+    if (adjustBtn) {
+      const code = adjustBtn.getAttribute("data-code");
+      if (!code) return;
+      const item = state.items.find((i) => i.code === code);
+      const key = getDraftKey(code, state.activeMode);
+      const cur = state.drafts[key] || {
+        qty: "",
+        unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
+        unitPrice: undefined,
+        note: "",
+        costGroupCode: "",
+        supplierKey: "",
+        supplierCode: "",
+        supplierName: "",
+        autoAdjust: false,
+      };
+      const nextDraft = { ...cur, autoAdjust: !Boolean(cur.autoAdjust) };
+      if (!hasDraftActivity(nextDraft)) {
+        delete state.drafts[key];
+      } else {
+        state.drafts[key] = nextDraft;
+      }
+      refreshEntriesAndCounters();
+      return;
+    }
+
     const vendorBtn = e.target.closest("button[data-action='pick-vendor']");
     if (vendorBtn) {
       const code = vendorBtn.getAttribute("data-code");
@@ -318,16 +346,16 @@ export function bindAppEvents(
       const code = suggestBtn.getAttribute("data-code");
       if (!code) return;
       const item = state.items.find((i) => i.code === code);
-      if (!item || shouldHideFillRemaining(item)) return;
-
-      const units = getItemUnits(item);
       const key = getDraftKey(code, state.activeMode);
       const cur = state.drafts[key] || {};
+      if (!item || shouldHideFillRemaining(item, cur)) return;
+
+      const units = getItemUnits(item);
       const unitIdx = Number.isInteger(cur.unitIndex)
         ? cur.unitIndex
         : getDefaultUnitIndex(item, "RECEIVE");
       const activeUnit = units[unitIdx] || units[0];
-      const suggestedQty = getSuggestedReceiveUnitQty(item, activeUnit);
+      const suggestedQty = getSuggestedReceiveUnitQty(item, activeUnit, cur);
       if (suggestedQty <= 0) return;
 
       state.drafts[key] = {
@@ -340,6 +368,7 @@ export function bindAppEvents(
         supplierKey: cur.supplierKey ?? "",
         supplierCode: cur.supplierCode ?? "",
         supplierName: cur.supplierName ?? "",
+        autoAdjust: Boolean(cur.autoAdjust),
       };
 
       refreshEntriesAndCounters();
@@ -375,6 +404,7 @@ export function bindAppEvents(
       supplierKey: cur.supplierKey ?? "",
       supplierCode: cur.supplierCode ?? "",
       supplierName: cur.supplierName ?? "",
+      autoAdjust: Boolean(cur.autoAdjust),
     };
 
     refreshEntriesAndCounters();
@@ -399,21 +429,26 @@ export function bindAppEvents(
       supplierKey: "",
       supplierCode: "",
       supplierName: "",
+      autoAdjust: false,
     };
 
     if (action === "qty") {
-      const val = target.value;
-      const hasNote = Boolean(String(cur.note || "").trim());
-      if (val.trim() === "" && !hasNote) {
+      const nextDraft = { ...cur, qty: target.value };
+      if (!hasDraftActivity(nextDraft)) {
         delete state.drafts[key];
       } else {
-        state.drafts[key] = { ...cur, qty: val };
+        state.drafts[key] = nextDraft;
       }
     } else if (action === "price") {
       target.removeAttribute("data-suggested-price");
       state.drafts[key] = { ...cur, unitPrice: target.value };
     } else if (action === "note") {
-      state.drafts[key] = { ...cur, note: target.value };
+      const nextDraft = { ...cur, note: target.value };
+      if (!hasDraftActivity(nextDraft)) {
+        delete state.drafts[key];
+      } else {
+        state.drafts[key] = nextDraft;
+      }
     }
 
     syncCardLiveState(el, code);
@@ -442,6 +477,7 @@ export function bindAppEvents(
       supplierKey: "",
       supplierCode: "",
       supplierName: "",
+      autoAdjust: false,
     };
 
     state.drafts[key] = { ...cur, unitIndex: parseInt(target.value, 10) || 0 };

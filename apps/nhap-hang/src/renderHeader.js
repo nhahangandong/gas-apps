@@ -73,6 +73,26 @@ export function syncItemGroupFilterButton(el) {
   el.itemGroupPickerBtn.classList.add("is-filtered");
 }
 
+export function syncBottomSearchBarMode(el, isSummary) {
+  const bottomSearchBar =
+    el.bottomSearchBar ||
+    el.searchInput?.closest(".bottom-search-bar") ||
+    document.querySelector(".bottom-search-bar");
+
+  if (bottomSearchBar) {
+    bottomSearchBar.classList.remove("hidden");
+    bottomSearchBar.classList.toggle("is-summary-mode", Boolean(isSummary));
+  }
+  if (el.searchInput) {
+    el.searchInput.classList.remove("hidden");
+    el.searchInput.disabled = false;
+    if (el.searchInput.value !== state.searchQuery) {
+      el.searchInput.value = state.searchQuery;
+    }
+  }
+  document.body?.classList.toggle("is-summary-mode", Boolean(isSummary));
+}
+
 export function updateStatusCountersAndFooter(
   el,
   { isSubmittingLock = false, onSyncViewport = null } = {},
@@ -151,6 +171,7 @@ export function updateStatusCountersAndFooter(
         : "Gửi Phiếu Báo Hàng";
   }
   el.appFooter?.classList.toggle("hidden", isSummary);
+  syncBottomSearchBarMode(el, isSummary);
 
   if (typeof onSyncViewport === "function") {
     onSyncViewport();

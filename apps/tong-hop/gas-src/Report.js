@@ -1,0 +1,388 @@
+// Điền SPREADSHEET_ID nếu chạy dạng standalone; để trống nếu script gắn trực tiếp với file Sheet
+const SPREADSHEET_ID = "";
+const REPORT_SHEET_NAME = "BC_CHI_PHI";
+const START_ROW = 4;
+const START_COL = 1; // Cột A
+
+// Ánh xạ mã bộ phận -> tên hiển thị trên báo cáo
+const DEPT_NAME_MAP = {
+  BE: "BẾP",
+  BA: "BÀN"
+};
+
+
+function resolveDepartmentFilter(rawInput) {
+  const cleaned = String(rawInput || "").trim().toUpperCase();
+  if (!cleaned || cleaned === "ALL" || cleaned === "TẤT CẢ" || cleaned === "TAT CA") {
+    return { code: "ALL", label: "" };
+  }
+
+  // Cho phép người dùng nhập mã (BE, BA) hoặc nhập trực tiếp tên (BẾP, BÀN)
+  if (DEPT_NAME_MAP[cleaned]) {
+    return { code: cleaned, label: DEPT_NAME_MAP[cleaned] };
+  }
+
+  for (const [code, label] of Object.entries(DEPT_NAME_MAP)) {
+    if (cleaned === label.toUpperCase()) {
+      return { code, label };
+    }
+  }
+
+  return { code: cleaned, label: cleaned };
+}
+
+function renderCostReport() {
+  const ss = SPREADSHEET_ID
+    ? SpreadsheetApp.openById(SPREADSHEET_ID)
+    : SpreadsheetApp.getActiveSpreadsheet();
+
+  if (!ss) {
+    throw new Error("Không tìm thấy Spreadsheet. Hãy điền SPREADSHEET_ID nếu chạy standalone.");
+  }
+
+  let reportSheet = ss.getSheetByName(REPORT_SHEET_NAME);
+  if (!reportSheet) {
+    reportSheet = ss.insertSheet(REPORT_SHEET_NAME);
+  }
+
+  const factSheet = ss.getSheetByName("BC_TIEU_HAO");
+  const dimSheet = ss.getSheetByName("DIM_TABLE");
+
+  if (!factSheet || !dimSheet) {
+    showMessageSafe("Thiếu một trong các sheet: BC_TIEU_HAO, DIM_TABLE");
+    return;
+  }
+
+  // 1. Lấy trực tiếp KY_THANG từ bảng CONFIG
+  const cfgMap = getConfigMap(ss);
+  const kySel = String(cfgMap.get("KY_THANG") || "").trim();
+  if (!kySel) {
+    showMessageSafe("Không tìm thấy hoặc giá trị trống cho KY_THANG trong bảng CONFIG.");
+    return;
+  }
+
+  // 2. Lấy Bộ phận (hộp thoại nếu có UI; mặc định "ALL" nếu chạy trực tiếp từ Editor)
+  const bpRaw = promptTextSafe(
+    "Chọn bộ phận (Kỳ: " + kySel + ")",
+    "Nhập mã bộ phận (BE = BẾP, BA = BÀN) hoặc nhập ALL để lấy tất cả bộ phận:",
+    "ALL"
+  );
+  if (bpRaw === null) return;
+  const dept = resolveDepartmentFilter(bpRaw);
+  const bpSel = dept.code;
+
+  // 3. Lấy Loại số lượng (hộp thoại nếu có UI; mặc định "SL_CUOI" nếu chạy trực tiếp từ Editor)
+  const metricRaw = promptTextSafe(
+    "Chọn loại số lượng",
+    "Nhập một trong các mã sau:\n" +
+      "SL_DAU | SL_NHAP | SL_DIEU_CHINH | SL_CUOI | SL_TIEU_HAO\n" +
+      "(Để trống sẽ mặc định là SL_CUOI)",
+    "SL_CUOI"
+  );
+  if (metricRaw === null) return;
+  const metricSel = String(metricRaw || "").trim().toUpperCase() || "SL_CUOI";
+
+  const QTY_EPS = 1e-9;
+
+  // Ánh xạ cột số lượng, giá trị và tiêu đề báo cáo trên BC_TIEU_HAO (A=1 ... R=18)
+  const metricColMap = {
+    SL_DAU: { qtyCol: 8, valCol: 14, title: "BÁO CÁO TỒN ĐẦU KỲ" },          // H, N
+    SL_NHAP: { qtyCol: 9, valCol: 15, title: "BÁO CÁO MUA HÀNG" },            // I, O
+    SL_DIEU_CHINH: { qtyCol: 10, valCol: 16, title: "BÁO CÁO ĐIỀU CHỈNH" },  // J, P
+    SL_CUOI: { qtyCol: 11, valCol: 17, title: "BÁO CÁO TỒN KHO" },            // K, Q
+    SL_TIEU_HAO: { qtyCol: 12, valCol: 18, title: "BÁO CÁO TIÊU HAO" }        // L, R
+  };
+  const cols = metricColMap[metricSel] || metricColMap.SL_CUOI;
+
+  // Đọc DIM_TABLE (E=5: Ma_Chi_Phi, F=6: Ten_Nhom_Chi_Phi, H=8: Thu_Tu_In)
+  const dimLastRow = dimSheet.getLastRow();
+  const dimMap = new Map();
+  if (dimLastRow >= 2) {
+    const dimVals = dimSheet.getRange(2, 5, dimLastRow - 1, 4).getValues();
+    for (const r of dimVals) {
+      const code = String(r[0] || "").trim().toUpperCase();
+      const name = String(r[1] || "").trim();
+      const sortOrder = Number(r[3]);
+      if (code) {
+        dimMap.set(code, {
+          name: name || code,
+          order: Number.isFinite(sortOrder) && r[3] !== "" ? sortOrder : 9999
+        });
+      }
+    }
+  }
+
+  // Đọc BC_TIEU_HAO từ hàng 2
+  const factLastRow = factSheet.getLastRow();
+  const factVals = factLastRow >= 2 ? factSheet.getRange(2, 1, factLastRow - 1, 18).getValues() : [];
+
+  const groupMap = new Map();
+
+  for (const row of factVals) {
+    const ky = String(row[0] || "").trim();
+    const maCp = String(row[1] || "").trim().toUpperCase();
+    const tenHang = String(row[3] || "").trim();
+    const boPhan = String(row[4] || "").trim().toUpperCase();
+    const dvt = String(row[6] || "").trim();
+
+    if (!maCp || !tenHang) continue;
+    if (ky !== kySel) continue;
+    if (bpSel !== "ALL" && boPhan !== bpSel) continue;
+
+    const qty = Number(row[cols.qtyCol - 1]) || 0;
+    const val = Number(row[cols.valCol - 1]) || 0;
+
+    if (!groupMap.has(maCp)) {
+      const dimInfo = dimMap.get(maCp) || { name: maCp, order: 9999 };
+      groupMap.set(maCp, {
+        code: maCp,
+        name: dimInfo.name,
+        order: dimInfo.order,
+        items: new Map()
+      });
+    }
+
+    const grp = groupMap.get(maCp);
+    if (!grp.items.has(tenHang)) {
+      grp.items.set(tenHang, { name: tenHang, uom: dvt, qty: 0, val: 0 });
+    }
+    const itemObj = grp.items.get(tenHang);
+    if (!itemObj.uom && dvt) itemObj.uom = dvt;
+    itemObj.qty += qty;
+    itemObj.val += val;
+  }
+
+  // Lọc bỏ mặt hàng có số lượng = 0 và bỏ nhóm không còn mặt hàng
+  const filteredGroups = Array.from(groupMap.values())
+    .map(grp => {
+      const activeItems = Array.from(grp.items.values())
+        .filter(it => Math.abs(it.qty) > QTY_EPS)
+        .sort((a, b) => a.name.localeCompare(b.name, "vi"));
+      return {
+        ...grp,
+        activeItems
+      };
+    })
+    .filter(grp => grp.activeItems.length > 0)
+    .sort((a, b) => {
+      if (a.order !== b.order) return a.order - b.order;
+      return a.name.localeCompare(b.name, "vi");
+    });
+
+  // Bảng màu nền thân thiện khi in (đen trắng và màu)
+  const COLOR_HEADER = "#D9E1F2";
+  const COLOR_GROUP = "#EDF2F8";
+  const COLOR_ZEBRA_EVEN = "#FFFFFF";
+  const COLOR_ZEBRA_ODD = "#F7F9FC";
+  const COLOR_SUBTOTAL = "#E9EDF4";
+  const COLOR_GRANDTOTAL = "#D9E1F2";
+
+  const output = [["STT", "Nhóm / Tên NVL", "ĐVT", "Số lượng", "Giá trị"]];
+  const bgMatrix = [[COLOR_HEADER, COLOR_HEADER, COLOR_HEADER, COLOR_HEADER, COLOR_HEADER]];
+  const boldSheetRows = [START_ROW]; // Tô đậm tiêu đề
+  let grandVal = 0;
+
+  filteredGroups.forEach((grp, gIdx) => {
+    output.push([toRoman(gIdx + 1), grp.name, "", "", ""]);
+    bgMatrix.push([COLOR_GROUP, COLOR_GROUP, COLOR_GROUP, COLOR_GROUP, COLOR_GROUP]);
+    boldSheetRows.push(START_ROW + output.length - 1);
+
+    let grpQty = 0;
+    let grpVal = 0;
+
+    grp.activeItems.forEach((it, iIdx) => {
+      output.push([iIdx + 1, it.name, it.uom, it.qty, it.val]);
+      const rowBg = iIdx % 2 === 1 ? COLOR_ZEBRA_ODD : COLOR_ZEBRA_EVEN;
+      bgMatrix.push([rowBg, rowBg, rowBg, rowBg, rowBg]);
+      grpQty += it.qty;
+      grpVal += it.val;
+    });
+
+    grandVal += grpVal;
+    output.push(["", "Tổng " + grp.name, "", grpQty, grpVal]);
+    bgMatrix.push([COLOR_SUBTOTAL, COLOR_SUBTOTAL, COLOR_SUBTOTAL, COLOR_SUBTOTAL, COLOR_SUBTOTAL]);
+    boldSheetRows.push(START_ROW + output.length - 1);
+  });
+
+  output.push(["", "TỔNG CỘNG", "", "", grandVal]);
+  bgMatrix.push([COLOR_GRANDTOTAL, COLOR_GRANDTOTAL, COLOR_GRANDTOTAL, COLOR_GRANDTOTAL, COLOR_GRANDTOTAL]);
+  const grandTotalRow = START_ROW + output.length - 1;
+  boldSheetRows.push(grandTotalRow);
+
+  const padLeft = " ".repeat(16);
+  const padRight = " ".repeat(16);
+
+  output.push(["", "", "", "", ""]);
+  bgMatrix.push([null, null, null, null, null]);
+
+  // Cột A (index 0): căn trái + 16 khoảng trắng đầu; Cột E (index 4): căn phải + 16 khoảng trắng cuối
+  output.push([padLeft + "NGƯỜI LẬP", "", "", "", "XÁC NHẬN BỘ PHẬN" + padRight]);
+  bgMatrix.push([null, null, null, null, null]);
+  const footerRow = START_ROW + output.length - 1;
+  boldSheetRows.push(footerRow);
+
+  // Dọn sạch vùng tiêu đề (hàng 1-2) và vùng bảng (từ A4 trở xuống)
+  const topBannerRange = reportSheet.getRange(1, 1, 2, 5); // A1:E2
+  topBannerRange.getMergedRanges().forEach(merged => merged.breakApart());
+  topBannerRange.clearContent();
+  topBannerRange.setFontWeight("normal");
+
+  const maxRows = Math.max(reportSheet.getMaxRows() - START_ROW + 1, output.length);
+  const oldRange = reportSheet.getRange(START_ROW, START_COL, maxRows, 8); // A:H để dọn sạch tàn dư cũ
+
+  oldRange.getMergedRanges().forEach(merged => merged.breakApart());
+  oldRange.clearContent();
+  oldRange.setBorder(false, false, false, false, false, false);
+  oldRange.setBackground(null);
+  oldRange.setFontWeight("normal");
+
+  // Ghi tiêu đề báo cáo ở hàng 1 và nhãn tháng định dạng mm/yyyy ở hàng 2
+  const monthLabel = formatMonthLabel(kySel);
+  const deptSuffix = dept.label ? " - BỘ PHẬN " + dept.label : "";
+
+  reportSheet.getRange("A1:E1").merge();
+  reportSheet.getRange("A1")
+    .setValue(cols.title + deptSuffix)
+    .setFontSize(14)
+    .setFontWeight("bold")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle");
+
+  reportSheet.getRange("A2:E2").merge();
+  reportSheet.getRange("A2")
+    .setValue(monthLabel)
+    .setFontSize(11)
+    .setFontWeight("bold")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle");
+
+  const fullRange = reportSheet.getRange(START_ROW, START_COL, output.length, 5); // A:E
+  fullRange.setValues(output);
+  fullRange.setBackgrounds(bgMatrix);
+  fullRange.setVerticalAlignment("middle");
+
+  // Định dạng riêng vùng bảng số liệu (từ A4 đến hết dòng TỔNG CỘNG)
+  const tableRowCount = grandTotalRow - START_ROW + 1;
+  const tableRange = reportSheet.getRange(START_ROW, START_COL, tableRowCount, 5);
+
+  tableRange.setBorder(
+    true,  // top
+    true,  // left
+    true,  // bottom
+    true,  // right
+    true,  // vertical
+    true,  // horizontal
+    "#595959",
+    SpreadsheetApp.BorderStyle.SOLID
+  );
+
+  reportSheet.getRange(START_ROW, START_COL, 1, 5)
+    .setHorizontalAlignment("center")
+    .setBorder(true, true, true, true, true, false, "#333333", SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+
+  reportSheet.getRange(grandTotalRow, START_COL, 1, 5)
+    .setBorder(true, true, true, true, true, false, "#333333", SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+
+  if (tableRowCount > 1) {
+    const bodyRowCount = tableRowCount - 1;
+    reportSheet.getRange(START_ROW + 1, 1, bodyRowCount, 1).setHorizontalAlignment("center"); // Cột A: STT / La Mã
+    reportSheet.getRange(START_ROW + 1, 2, bodyRowCount, 1).setHorizontalAlignment("left");   // Cột B: Tên NVL / Nhóm
+    reportSheet.getRange(START_ROW + 1, 3, bodyRowCount, 1).setHorizontalAlignment("center"); // Cột C: ĐVT
+    reportSheet.getRange(START_ROW + 1, 4, bodyRowCount, 1)
+      .setHorizontalAlignment("right")
+      .setNumberFormat("#,##0.##"); // Cột D: Số lượng
+    reportSheet.getRange(START_ROW + 1, 5, bodyRowCount, 1)
+      .setHorizontalAlignment("right")
+      .setNumberFormat("#,##0");    // Cột E: Giá trị
+  }
+
+  const boldRanges = boldSheetRows.map(r => "A" + r + ":E" + r);
+  reportSheet.getRangeList(boldRanges).setFontWeight("bold");
+
+  reportSheet.getRange(footerRow, 1)
+    .setHorizontalAlignment("left")
+    .setVerticalAlignment("middle")
+    .setFontWeight("bold");
+
+  reportSheet.getRange(footerRow, 5)
+    .setHorizontalAlignment("right")
+    .setVerticalAlignment("middle")
+    .setFontWeight("bold");
+
+  const deptDisplay = dept.label || "ALL";
+  showMessageSafe(
+    "Đã xuất " + cols.title + " (" + monthLabel + ") sang " + REPORT_SHEET_NAME + " | Bộ phận: " + deptDisplay
+  );
+}
+
+function formatMonthLabel(kyStr) {
+  const clean = String(kyStr || "").trim();
+  const ymMatch = clean.match(/^(\d{4})[-/](\d{1,2})$/);
+  if (ymMatch) {
+    const year = ymMatch[1];
+    const month = String(ymMatch[2]).padStart(2, "0");
+    return "THÁNG " + month + "/" + year;
+  }
+  const myMatch = clean.match(/^(\d{1,2})[-/](\d{4})$/);
+  if (myMatch) {
+    const month = String(myMatch[1]).padStart(2, "0");
+    const year = myMatch[2];
+    return "THÁNG " + month + "/" + year;
+  }
+  return "THÁNG " + clean;
+}
+
+function promptTextSafe(title, message, fallbackValue) {
+  try {
+    const ui = SpreadsheetApp.getUi();
+    const res = ui.prompt(title, message, ui.ButtonSet.OK_CANCEL);
+    if (res.getSelectedButton() !== ui.Button.OK) {
+      return null;
+    }
+    return res.getResponseText();
+  } catch (err) {
+    console.log("Không có ngữ cảnh UI, dùng mặc định [" + title + "]: " + fallbackValue);
+    return fallbackValue;
+  }
+}
+
+function showMessageSafe(message) {
+  try {
+    const ui = SpreadsheetApp.getUi();
+    ui.alert("Thông báo", message, ui.ButtonSet.OK);
+  } catch (err) {
+    console.log(message);
+  }
+}
+
+function getConfigMap(ss) {
+  const cfgSheet = ss.getSheetByName("CONFIG");
+  const map = new Map();
+  if (!cfgSheet || cfgSheet.getLastRow() < 2) return map;
+
+  const vals = cfgSheet.getRange(2, 1, cfgSheet.getLastRow() - 1, 2).getValues();
+  for (const [k, v] of vals) {
+    const key = String(k || "").trim().toUpperCase();
+    if (key) {
+      map.set(key, String(v ?? "").trim());
+    }
+  }
+  return map;
+}
+
+function toRoman(num) {
+  const map = [
+    [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"],
+    [100, "C"], [90, "XC"], [50, "L"], [40, "XL"],
+    [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]
+  ];
+  let n = Math.max(1, Math.floor(num));
+  let res = "";
+  for (const [val, sym] of map) {
+    while (n >= val) {
+      res += sym;
+      n -= val;
+    }
+  }
+  return res;
+}

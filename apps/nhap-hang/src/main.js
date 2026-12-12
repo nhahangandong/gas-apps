@@ -357,7 +357,6 @@ function openPickerSheet(kind, targetItemCode = "", triggerEl = null) {
   if (kind === "vendor" || kind === "cost") {
     if (state.activeMode !== "RECEIVE" || !targetItemCode) return;
   }
-  if (kind === "item_group" && state.activeMode === "SUMMARY") return;
 
   lastPickerTriggerEl =
     triggerEl ||
@@ -514,15 +513,7 @@ function openDraftsPreviewModal() {
 function syncBottomSearchOffset() {
   if (!el.bottomSearchBar) return;
   const isSummary = state.activeMode === "SUMMARY";
-  el.bottomSearchBar.classList.toggle("hidden", isSummary);
-  if (isSummary) {
-    document.documentElement.style.setProperty("--bottom-search-h", "0px");
-    document.documentElement.style.setProperty("--bottom-offset", "0px");
-    if (el.appFooter) {
-      el.appFooter.style.transform = "translate3d(0, 0, 0)";
-    }
-    return;
-  }
+  el.bottomSearchBar.classList.remove("hidden");
 
   const keyboardShift = calcKeyboardOffset({
     visualViewport: window.visualViewport,
@@ -533,7 +524,7 @@ function syncBottomSearchOffset() {
   });
 
   const footerHeight =
-    el.appFooter && !el.appFooter.classList.contains("hidden")
+    !isSummary && el.appFooter && !el.appFooter.classList.contains("hidden")
       ? Math.round(el.appFooter.getBoundingClientRect().height)
       : 0;
   const searchBarHeight = Math.round(
@@ -550,8 +541,14 @@ function syncBottomSearchOffset() {
     `${keyboardShift}px`,
   );
 
-  if (el.appFooter && !el.appFooter.classList.contains("hidden")) {
+  if (
+    el.appFooter &&
+    !isSummary &&
+    !el.appFooter.classList.contains("hidden")
+  ) {
     el.appFooter.style.transform = `translate3d(0, ${-keyboardShift}px, 0)`;
+  } else if (el.appFooter) {
+    el.appFooter.style.transform = "translate3d(0, 0, 0)";
   }
   el.bottomSearchBar.style.transform = `translate3d(0, ${-keyboardShift}px, 0)`;
 }

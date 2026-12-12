@@ -163,13 +163,14 @@ export function getDefaultPriceText(item) {
   return p > 0 ? formatQty(p) : "";
 }
 
-/**
- * Tính tồn còn lại cần nhận trên ngày/đơn đang chọn:
- * - Hỗ trợ báo nhiều lần và nhận nhiều lần (đã cộng dồn ở backend)
- * - Khi có báo ngày (ordered > 0): tồn còn lại = Math.max(0, ordered - received)
- * - Khi báo = nhận hoặc đã nhận đủ: trả về 0 để ẩn "Điền tồn"
- * - Khi không có báo ngày nhưng có tồn nhận lũy kế trễ hạn (cumPendingReceiveQty): bảo lưu tồn nhận
- */
+export function hasDraftActivity(draft) {
+  if (!draft || typeof draft !== "object") return false;
+  if (parseValidQty(draft.qty) !== null) return true;
+  if (Boolean(String(draft.note || "").trim())) return true;
+  if (Boolean(draft.autoAdjust)) return true;
+  return false;
+}
+
 export function getRemainingToReceiveBaseQty(item) {
   if (!item) return 0;
   const ordered = roundQty(item.orderedBaseQty);
@@ -196,19 +197,41 @@ export function getRemainingToReceiveBaseQty(item) {
   return roundQty(Math.max(0, cumPending));
 }
 
-export function shouldHideFillRemaining(item) {
+export function calcAutoAdjustBaseQty(item, draft) {
+  if (!item || !draft || !draft.autoAdjust) return 0;
+  const ordered = roundQty(item.orderedBaseQty);
+  if (ordered <= 0) return 0;
+
+  const received = roundQty(
+    item.receivedBaseQty !== undefined
+      ? item.receivedBaseQty
+      : item.receivedOnDateQty,
+  );
+  const units = getItemUnits(item);
+  const activeUnit = units[draft.unitIndex || 0] || units[0];
+  const factor = getUnitFactor(activeUnit);
+  const validQty = parseValidQty(draft.qty);
+  const addedReceived =
+    validQty !== null ? calcConvertedQty(validQty, factor) : 0;
+  const totalReceived = roundQty(received + addedReceived);
+
+  return roundQty(totalReceived - ordered);
+}
+
+export function shouldHideFillRemaining(item, draft = null) {
   if (!item) return true;
+  if (draft && draft.autoAdjust) return true;
   if (item.hideFillRemaining === true) return true;
   return getRemainingToReceiveBaseQty(item) <= 0;
 }
 
-export function getSuggestedReceiveBaseQty(item) {
-  if (!item || shouldHideFillRemaining(item)) return 0;
+export function getSuggestedReceiveBaseQty(item, draft = null) {
+  if (!item || shouldHideFillRemaining(item, draft)) return 0;
   return getRemainingToReceiveBaseQty(item);
 }
 
-export function getSuggestedReceiveUnitQty(item, activeUnit) {
-  const baseSuggested = getSuggestedReceiveBaseQty(item);
+export function getSuggestedReceiveUnitQty(item, activeUnit, draft = null) {
+  const baseSuggested = getSuggestedReceiveBaseQty(item, draft);
   if (baseSuggested <= 0) return 0;
   return calcReverseUnitQty(baseSuggested, getUnitFactor(activeUnit));
 }
@@ -376,7 +399,9 @@ export function getFilteredItems() {
     if (!matchStatus) return false;
 
     if (isReceive) {
-      const rem = getRemainingToReceiveBaseQty(item);
+      const rem = shouldHideFillRemaining(item, draft)
+        ? 0
+        : getRemainingToReceiveBaseQty(item);
       const ordered = roundQty(item.orderedBaseQty);
       if (state.quickFilter === "HAS_ORDER") {
         return rem > 0 || ordered > 0;
@@ -393,7 +418,10 @@ export function getFilteredItems() {
 
   return filtered
     .map((item, idx) => {
-      const rem = getRemainingToReceiveBaseQty(item);
+      const draft = state.drafts[getDraftKey(item.code, state.activeMode)];
+      const rem = shouldHideFillRemaining(item, draft)
+        ? 0
+        : getRemainingToReceiveBaseQty(item);
       const ordered = roundQty(item.orderedBaseQty);
       const priority = rem > 0 ? 0 : ordered > 0 ? 1 : 2;
       return { item, idx, priority };
@@ -478,23 +506,17 @@ export function getEffectivePriceText(item, draft) {
 export function getPendingEntries() {
   if (state.activeMode === "SUMMARY") return [];
   const entries = [];
+  const modeLower = state.activeMode.toLowerCase();
 
   for (const item of state.items) {
     const draft = state.drafts[getDraftKey(item.code, state.activeMode)];
     if (!draft) continue;
-    const qty = parseValidQty(draft.qty);
-    if (qty === null) continue;
 
+    const qty = parseValidQty(draft.qty);
+    const hasValidQty = qty !== null && qty > 0;
     const units = getItemUnits(item);
     const activeUnit = units[draft.unitIndex || 0] || units[0];
     const factor = getUnitFactor(activeUnit);
-    const unitPrice =
-      state.activeMode === "RECEIVE"
-        ? parseValidPrice(getEffectivePriceText(item, draft))
-        : 0;
-    const lineTotal =
-      state.activeMode === "RECEIVE" ? calcLineTotal(qty, unitPrice) : 0;
-
     const deptName = String(item.department || "").trim();
     const deptCode = normalizeDeptKey(item.deptCode || deptName);
     const costResolved = resolveItemCostGroup(item, draft);
@@ -505,28 +527,73 @@ export function getPendingEntries() {
         : null;
     const note = String(draft.note || "").trim();
 
-    entries.push({
-      code: item.code,
-      name: item.name,
-      department: deptName,
-      deptCode,
-      costGroupCode: costResolved.code,
-      costGroupName: costResolved.name,
-      supplierCode: selectedVendor ? selectedVendor.code : "",
-      supplierName: selectedVendor ? selectedVendor.name : "",
-      itemGroup,
-      category: itemGroup,
-      baseUnit: item.baseUnit || "",
-      unitLabel: activeUnit.label || item.baseUnit || "",
-      qty,
-      factor,
-      convertedQty: calcConvertedQty(qty, factor),
-      unitPrice,
-      lineTotal,
-      note,
-      mode: state.activeMode.toLowerCase(),
-      orderDate: state.date,
-    });
+    if (hasValidQty) {
+      const unitPrice =
+        state.activeMode === "RECEIVE"
+          ? parseValidPrice(getEffectivePriceText(item, draft))
+          : 0;
+      const lineTotal =
+        state.activeMode === "RECEIVE" ? calcLineTotal(qty, unitPrice) : 0;
+
+      entries.push({
+        code: item.code,
+        name: item.name,
+        department: deptName,
+        deptCode,
+        costGroupCode: costResolved.code,
+        costGroupName: costResolved.name,
+        supplierCode: selectedVendor ? selectedVendor.code : "",
+        supplierName: selectedVendor ? selectedVendor.name : "",
+        itemGroup,
+        category: itemGroup,
+        baseUnit: item.baseUnit || "",
+        unitLabel: activeUnit.label || item.baseUnit || "",
+        qty,
+        factor,
+        convertedQty: calcConvertedQty(qty, factor),
+        unitPrice,
+        lineTotal,
+        note,
+        mode: modeLower,
+        orderDate: state.date,
+      });
+    }
+
+    // Nếu tích "Tự cân báo" ở tab Nhận Hàng và có số báo trong ngày:
+    // Sinh bút toán "Điều chỉnh" (âm khi giảm báo, dương khi tăng báo) để cân bằng báo & nhận
+    if (state.activeMode === "RECEIVE" && draft.autoAdjust) {
+      const adjustBaseQty = calcAutoAdjustBaseQty(item, draft);
+      if (adjustBaseQty !== 0) {
+        const adjustNote = note
+          ? `${note} (Điều chỉnh cân báo/nhận)`
+          : adjustBaseQty < 0
+            ? "Điều chỉnh giảm báo chốt nhận"
+            : "Điều chỉnh tăng báo theo thực nhận";
+
+        entries.push({
+          code: item.code,
+          name: item.name,
+          department: deptName,
+          deptCode,
+          costGroupCode: costResolved.code,
+          costGroupName: costResolved.name,
+          supplierCode: selectedVendor ? selectedVendor.code : "",
+          supplierName: selectedVendor ? selectedVendor.name : "",
+          itemGroup,
+          category: itemGroup,
+          baseUnit: item.baseUnit || "",
+          unitLabel: item.baseUnit || activeUnit.label || "",
+          qty: adjustBaseQty,
+          factor: 1,
+          convertedQty: adjustBaseQty,
+          unitPrice: 0,
+          lineTotal: 0,
+          note: adjustNote,
+          mode: "adjust",
+          orderDate: state.date,
+        });
+      }
+    }
   }
 
   return entries;

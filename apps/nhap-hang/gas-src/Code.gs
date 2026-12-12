@@ -98,6 +98,9 @@ function normalizeMode(rawMode) {
     .trim()
     .toLowerCase();
   if (!s) return "order";
+  if (s.includes("điều chỉnh") || s.includes("dieu chinh") || s === "adjust") {
+    return "adjust";
+  }
   if (s.includes("nhận hàng") || s.includes("nhan hang") || s === "receive") {
     return "receive";
   }
@@ -215,23 +218,17 @@ function getDailyOrderReceiveData(targetDate) {
     }
   }
 
-  // Tổng hợp theo mã trong ngày (hỗ trợ báo nhiều lần, nhận nhiều lần)
   const orderedOnDateByCode = {};
-  const receivedOnDateByCode = {};
   const receivedForOrderDateByCode = {};
+  const receivedOnDateByCode = {};
   const receivedValueOnDateByCode = {};
   const receiptCountOnDateByCode = {};
-
-  // Tổng hợp lũy kế để bảo lưu tồn nhận khi hàng về trễ vài hôm sau
   const cumOrderedUpToDateByCode = {};
   const cumReceivedUpToDateByCode = {};
-
-  // Phân tách theo Nguoi_Ban và Nhom_Chi_Phi trong ngày đang xem
   const orderedByCodeVendor = {};
   const receivedByCodeVendor = {};
   const orderedByCodeCostGroup = {};
   const receivedByCodeCostGroup = {};
-
   const latestPriceByCode = {};
   const activeMonthsByCode = {};
 
@@ -247,7 +244,6 @@ function getDailyOrderReceiveData(targetDate) {
       typeof txMap["Loai_Giao_Dich"] === "number"
         ? txMap["Loai_Giao_Dich"]
         : txMap["Loai"];
-
     const txRows = txSheet
       .getRange(2, 1, txSheet.getLastRow() - 1, txSheet.getLastColumn())
       .getValues();
@@ -268,7 +264,7 @@ function getDailyOrderReceiveData(targetDate) {
         typeof typeColIdx === "number" ? r[typeColIdx] : "",
       );
       const slQuyDoi = round4(r[txMap["SL_Quy_Doi"]]);
-      if (slQuyDoi <= 0) continue;
+      if (!isFinite(slQuyDoi) || slQuyDoi === 0) continue;
 
       const vendorName = hasVendorCol
         ? String(r[txMap["Nguoi_Ban"]] ?? "").trim()
@@ -280,6 +276,7 @@ function getDailyOrderReceiveData(targetDate) {
         : "";
 
       if (mode === "order") {
+        if (slQuyDoi <= 0) continue;
         if (rowDate === dateStr) {
           addToBucket_(orderedOnDateByCode, code, slQuyDoi);
           if (vendorName) {
@@ -300,7 +297,18 @@ function getDailyOrderReceiveData(targetDate) {
         if (rowDate <= dateStr) {
           addToBucket_(cumOrderedUpToDateByCode, code, slQuyDoi);
         }
+      } else if (mode === "adjust") {
+        // Điều chỉnh chỉ tác động lên vế Báo Hàng (âm để giảm báo, dương để tăng báo)
+        if (rowDate === dateStr) {
+          addToBucket_(orderedOnDateByCode, code, slQuyDoi);
+        }
+        if (rowDate <= dateStr) {
+          addToBucket_(cumOrderedUpToDateByCode, code, slQuyDoi);
+        }
       } else {
+        // receive: luôn ghi nhận đúng số lượng & giá trị thực tế
+        if (slQuyDoi <= 0) continue;
+
         const rawPrice = hasPriceCol ? Number(r[txMap["Don_Gia"]]) : 0;
         if (rowDate <= dateStr && isFinite(rawPrice) && rawPrice > 0) {
           latestPriceByCode[code] = round4(rawPrice);
@@ -404,34 +412,28 @@ function getDailyOrderReceiveData(targetDate) {
     const extraUnits = convByCode[code] || [];
     const units = [{ label: baseUnit, factor: 1, isBase: true }, ...extraUnits];
 
-    const orderedBaseQty = round4(orderedOnDateByCode[code] || 0);
+    const orderedBaseQty = round4(Math.max(0, orderedOnDateByCode[code] || 0));
     const receivedOnDateQty = round4(receivedOnDateByCode[code] || 0);
     const receivedForSelectedOrder = round4(
       receivedForOrderDateByCode[code] || 0,
     );
-
-    // Nếu báo ngày dateStr nhưng nhận trễ sang ngày sau (qua Ngay_Bao), tính đủ phần nhận cho ngày báo đó
     const receivedBaseQty = round4(
       Math.max(receivedOnDateQty, receivedForSelectedOrder),
     );
     const receivedValue = round4(receivedValueOnDateByCode[code] || 0);
 
-    // Bảo lưu tồn nhận lũy kế đến dateStr khi báo hôm trước nhưng vài hôm sau mới nhận
-    const cumOrderedQty = round4(cumOrderedUpToDateByCode[code] || 0);
+    const cumOrderedQty = round4(
+      Math.max(0, cumOrderedUpToDateByCode[code] || 0),
+    );
     const cumReceivedQty = round4(cumReceivedUpToDateByCode[code] || 0);
     const cumPendingReceiveQty = round4(
       Math.max(0, cumOrderedQty - cumReceivedQty),
     );
 
-    // Tồn của ngày/đơn đang chọn
     const remainingOnDateQty = round4(
       Math.max(0, orderedBaseQty - receivedBaseQty),
     );
-
-    // Ẩn nút "Điền tồn" khi không còn tồn cần nhận trên ngày/đơn đang chọn
     const hideFillRemaining = remainingOnDateQty <= 0;
-
-    // Giữ pendingOrderQty tương thích ngược với frontend cũ
     const pendingOrderQty = cumPendingReceiveQty;
     const lastUnitPrice = round4(latestPriceByCode[code] || 0);
 
@@ -560,9 +562,9 @@ function submitOrderReceiveBatch(payload) {
   }
 
   const vendorSheet = ss.getSheetByName(SHEET_NAMES.VENDOR);
-  const allowedSuppliers = new Set();
+  const allowedVendorCodes = new Set();
   const codeBySupplierName = new Map();
-  const nameBySupplierCode = new Map();
+  const canonicalCodeByLower = new Map();
 
   if (vendorSheet && vendorSheet.getLastRow() > 1) {
     const vMap = getHeaderMap(vendorSheet);
@@ -571,20 +573,19 @@ function submitOrderReceiveBatch(payload) {
       .getValues();
     for (const r of vRows) {
       const name = String(r[vMap["Ten_NCC"]] ?? "").trim();
-      if (!name) continue;
+      const vendorCode = String(r[vMap["Ma_NCC"]] ?? "").trim();
+      if (!name && !vendorCode) continue;
       if (
         typeof vMap["Trang_Thai"] === "number" &&
         !toBool(r[vMap["Trang_Thai"]])
       ) {
         continue;
       }
-      const vendorCode = String(r[vMap["Ma_NCC"]] ?? "").trim();
-      allowedSuppliers.add(name);
       if (vendorCode) {
-        if (!codeBySupplierName.has(name))
+        allowedVendorCodes.add(vendorCode);
+        canonicalCodeByLower.set(vendorCode.toLowerCase(), vendorCode);
+        if (name && !codeBySupplierName.has(name)) {
           codeBySupplierName.set(name, vendorCode);
-        if (!nameBySupplierCode.has(vendorCode.toLowerCase())) {
-          nameBySupplierCode.set(vendorCode.toLowerCase(), name);
         }
       }
     }
@@ -641,7 +642,7 @@ function submitOrderReceiveBatch(payload) {
       if (!code) continue;
 
       const mode = normalizeMode(entry.mode || payload.mode);
-      let entrySupplierName = String(
+      const entrySupplierName = String(
         entry.supplierName || fallbackSupplierNameRaw,
       ).trim();
       let entrySupplierCode = String(
@@ -649,45 +650,53 @@ function submitOrderReceiveBatch(payload) {
       ).trim();
 
       if (
-        !entrySupplierName &&
-        entrySupplierCode &&
-        nameBySupplierCode.has(entrySupplierCode.toLowerCase())
-      ) {
-        entrySupplierName = nameBySupplierCode.get(
-          entrySupplierCode.toLowerCase(),
-        );
-      }
-      if (
-        entrySupplierName &&
         !entrySupplierCode &&
+        entrySupplierName &&
         codeBySupplierName.has(entrySupplierName)
       ) {
         entrySupplierCode = codeBySupplierName.get(entrySupplierName);
       }
+      if (
+        entrySupplierCode &&
+        canonicalCodeByLower.has(entrySupplierCode.toLowerCase())
+      ) {
+        entrySupplierCode = canonicalCodeByLower.get(
+          entrySupplierCode.toLowerCase(),
+        );
+      }
 
       const isValidSupplier =
-        allowedSuppliers.size === 0 ||
-        (entrySupplierName && allowedSuppliers.has(entrySupplierName));
-      const supplierName = isValidSupplier ? entrySupplierName : "";
+        allowedVendorCodes.size === 0 ||
+        (entrySupplierCode && allowedVendorCodes.has(entrySupplierCode));
       const supplierCode = isValidSupplier ? entrySupplierCode : "";
 
-      if (mode === "receive" && allowedSuppliers.size > 0 && !supplierName) {
+      if (mode === "receive" && allowedVendorCodes.size > 0 && !supplierCode) {
         return {
           success: false,
-          message: `Người bán / Nhà cung cấp chưa hợp lệ cho mặt hàng "${String(entry.name || code).trim()}".`,
+          message: `Mã nhà cung cấp chưa hợp lệ cho mặt hàng "${String(entry.name || code).trim()}".`,
         };
       }
 
       const qty = round4(entry.qty);
       const factor = Math.max(round4(entry.factor || 1), 0.0001);
       const slQuyDoi = round4(qty * factor);
-      if (slQuyDoi <= 0) continue;
+
+      if (mode === "adjust") {
+        if (!isFinite(slQuyDoi) || slQuyDoi === 0) continue;
+      } else if (slQuyDoi <= 0) {
+        continue;
+      }
 
       const unitPrice =
         mode === "receive" ? Math.max(round4(entry.unitPrice || 0), 0) : 0;
       const lineTotal = mode === "receive" ? round4(qty * unitPrice) : 0;
 
-      const loaiLabel = mode === "receive" ? "Nhận Hàng" : "Báo Hàng";
+      const loaiLabel =
+        mode === "receive"
+          ? "Nhận Hàng"
+          : mode === "adjust"
+            ? "Điều chỉnh"
+            : "Báo Hàng";
       const deptCode = normalizeDeptCode(
         entry.deptCode || entry.department || payload.departmentScope || "",
       );
@@ -721,7 +730,16 @@ function submitOrderReceiveBatch(payload) {
           row[colIdx.Thanh_Tien] = lineTotal;
         }
         if (colIdx.Nguoi_Ban >= 0) {
-          row[colIdx.Nguoi_Ban] = supplierName || supplierCode;
+          row[colIdx.Nguoi_Ban] = supplierCode;
+        }
+        if (colIdx.Ngay_Bao >= 0) {
+          const refDate =
+            normalizeDateISO(entry.orderDate || payload.orderDate) || dateStr;
+          row[colIdx.Ngay_Bao] = refDate;
+        }
+      } else if (mode === "adjust") {
+        if (colIdx.Nguoi_Ban >= 0 && supplierCode) {
+          row[colIdx.Nguoi_Ban] = supplierCode;
         }
         if (colIdx.Ngay_Bao >= 0) {
           const refDate =
@@ -764,3 +782,8 @@ function submitOrderReceiveBatch(payload) {
     lock.releaseLock();
   }
 }
+// ```[cite: 7]
+
+// ### Cách kiểm tra nhanh
+// 1. Dán nội dung trên vào file `Code.gs` của app **Nhập Hàng**, lưu lại (`Ctrl + S`) và triển khai phiên bản mới nếu chạy web app[cite: 7].
+// 2. Thực hiện một phiếu **Nhận Hàng** và mở sheet `NHAT_KY_BAO_NHAN` để xác nhận cột `Nguoi_Ban` ghi giá trị `Ma_NCC` thay vì `Ten_NCC`[cite: 7].

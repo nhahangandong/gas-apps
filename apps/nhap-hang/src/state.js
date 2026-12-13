@@ -248,8 +248,15 @@ export function isItemDone(item, mode) {
   );
 }
 
+export function getItemWarehouseName(item) {
+  if (!item) return "";
+  return String(item.warehouse || item.department || "").trim();
+}
+
 export function getItemDeptKey(item) {
-  return normalizeDeptKey(item.deptCode || item.department || "");
+  return normalizeDeptKey(
+    (item && (item.deptCode || item.warehouse || item.department)) || "",
+  );
 }
 
 export function getItemCategoryName(item) {
@@ -258,17 +265,7 @@ export function getItemCategoryName(item) {
 
 export function getAvailableItemGroups() {
   const map = new Map();
-  const sourceItems =
-    state.activeMode === "RECEIVE"
-      ? state.items.filter(
-          (item) =>
-            roundQty(item.orderedBaseQty) > 0 ||
-            roundQty(item.pendingOrderQty) > 0 ||
-            roundQty(item.receivedBaseQty) > 0,
-        )
-      : state.items;
-
-  for (const item of sourceItems) {
+  for (const item of state.items) {
     const grp = getItemCategoryName(item);
     if (!grp) continue;
     const key = grp.toLowerCase();
@@ -276,34 +273,101 @@ export function getAvailableItemGroups() {
       map.set(key, grp);
     }
   }
-
   return Array.from(map.values()).sort((a, b) => a.localeCompare(b, "vi"));
 }
 
-export function getCostGroupOptionsForItem(item) {
-  const itemDeptKey = item ? getItemDeptKey(item) : "";
+export function getExceptionCostCodes(item) {
+  if (!item) return [];
+  const rawList = Array.isArray(item.exceptionCostGroupCodes)
+    ? item.exceptionCostGroupCodes
+    : Array.isArray(item.allowedCostGroupCodes)
+      ? item.allowedCostGroupCodes
+      : [];
+  const normalized = rawList
+    .map((c) =>
+      String(c || "")
+        .trim()
+        .toUpperCase(),
+    )
+    .filter(Boolean);
+  if (normalized.length > 0) {
+    return Array.from(new Set(normalized));
+  }
+  const fallbackEx = String(item.exceptionCostGroupCode || "")
+    .trim()
+    .toUpperCase();
+  return fallbackEx ? [fallbackEx] : [];
+}
+
+export function getItemDefaultCostCode(item) {
+  if (!item) return "";
+  const explicitDefault = String(
+    item.defaultCostGroupCode || item.baseCostGroupCode || "",
+  )
+    .trim()
+    .toUpperCase();
+  if (explicitDefault) return explicitDefault;
+
+  const exSet = new Set(getExceptionCostCodes(item));
+  const itemCode = String(item.costGroupCode || "")
+    .trim()
+    .toUpperCase();
+  if (itemCode && !exSet.has(itemCode)) {
+    return itemCode;
+  }
+  return itemCode;
+}
+
+export function hasExceptionRule(item) {
+  return getExceptionCostCodes(item).length > 0;
+}
+
+export function getCostGroupOptionsForItem(item = null) {
   const list = Array.isArray(state.costGroups) ? state.costGroups : [];
-  const filtered = itemDeptKey
-    ? list.filter((cg) => {
-        const cgDeptKey = normalizeDeptKey(cg.deptCode || cg.department || "");
-        return !cgDeptKey || cgDeptKey === itemDeptKey;
-      })
-    : list;
+  const byCode = new Map();
 
-  const source = filtered.length > 0 ? filtered : list;
-  const seen = new Set();
-  const options = [];
-
-  for (const cg of source) {
+  for (const cg of list) {
     if (!cg || typeof cg !== "object") continue;
     const code = String(cg.code || "")
       .trim()
       .toUpperCase();
-    if (!code || seen.has(code)) continue;
-    seen.add(code);
-    const name = String(cg.name || "").trim() || code;
-    const deptLabel = String(cg.department || cg.deptCode || "").trim();
-    options.push({ code, name, deptLabel });
+    if (!code || byCode.has(code)) continue;
+    byCode.set(code, {
+      code,
+      name: String(cg.name || "").trim() || code,
+      deptLabel: String(cg.department || cg.deptCode || "").trim(),
+      sourceTag: "",
+    });
+  }
+
+  let options = Array.from(byCode.values());
+
+  if (item) {
+    const exCodes = getExceptionCostCodes(item);
+    const exSet = new Set(exCodes);
+    const defaultItemCode = getItemDefaultCostCode(item);
+    const scopedCodes = new Set([
+      ...(defaultItemCode ? [defaultItemCode] : []),
+      ...exCodes,
+    ]);
+
+    if (scopedCodes.size > 0) {
+      options = options
+        .filter((opt) => scopedCodes.has(opt.code))
+        .map((opt) => {
+          const isDefault = Boolean(
+            defaultItemCode && opt.code === defaultItemCode,
+          );
+          const isException = exSet.has(opt.code);
+          const tags = [];
+          if (isDefault) tags.push("Mặc định");
+          if (isException) tags.push("Ngoại lệ");
+          return {
+            ...opt,
+            sourceTag: tags.join(" • "),
+          };
+        });
+    }
   }
 
   return options.sort((a, b) =>
@@ -341,15 +405,14 @@ export function resolveItemCostGroup(item, draft) {
     return findCostGroupByCode(cardCode);
   }
 
-  const itemCode = String(item.costGroupCode || "")
-    .trim()
-    .toUpperCase();
-  if (itemCode) {
-    return findCostGroupByCode(itemCode);
+  const defaultCode = getItemDefaultCostCode(item);
+  if (defaultCode) {
+    return findCostGroupByCode(defaultCode);
   }
 
-  if (state.lastCostGroupCode) {
-    return findCostGroupByCode(state.lastCostGroupCode);
+  const exCodes = getExceptionCostCodes(item);
+  if (exCodes.length > 0) {
+    return findCostGroupByCode(exCodes[0]);
   }
 
   return { code: "", name: "" };
@@ -517,8 +580,8 @@ export function getPendingEntries() {
     const units = getItemUnits(item);
     const activeUnit = units[draft.unitIndex || 0] || units[0];
     const factor = getUnitFactor(activeUnit);
-    const deptName = String(item.department || "").trim();
-    const deptCode = normalizeDeptKey(item.deptCode || deptName);
+    const warehouseName = getItemWarehouseName(item);
+    const deptCode = normalizeDeptKey(item.deptCode || warehouseName);
     const costResolved = resolveItemCostGroup(item, draft);
     const itemGroup = getItemCategoryName(item);
     const selectedVendor =
@@ -538,7 +601,8 @@ export function getPendingEntries() {
       entries.push({
         code: item.code,
         name: item.name,
-        department: deptName,
+        warehouse: warehouseName,
+        department: warehouseName,
         deptCode,
         costGroupCode: costResolved.code,
         costGroupName: costResolved.name,
@@ -559,8 +623,6 @@ export function getPendingEntries() {
       });
     }
 
-    // Nếu tích "Tự cân báo" ở tab Nhận Hàng và có số báo trong ngày:
-    // Sinh bút toán "Điều chỉnh" (âm khi giảm báo, dương khi tăng báo) để cân bằng báo & nhận
     if (state.activeMode === "RECEIVE" && draft.autoAdjust) {
       const adjustBaseQty = calcAutoAdjustBaseQty(item, draft);
       if (adjustBaseQty !== 0) {
@@ -573,7 +635,8 @@ export function getPendingEntries() {
         entries.push({
           code: item.code,
           name: item.name,
-          department: deptName,
+          warehouse: warehouseName,
+          department: warehouseName,
           deptCode,
           costGroupCode: costResolved.code,
           costGroupName: costResolved.name,

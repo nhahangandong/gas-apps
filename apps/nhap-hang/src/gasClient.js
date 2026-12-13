@@ -2,11 +2,18 @@ const MOCK_STORAGE_KEY = "nh_local_mock_tx_v1";
 
 const DEFAULT_MOCK_DATA = {
   departments: ["BẾP", "BÀN"],
+  costGroups: [
+    { code: "M1000", name: "Rau củ quả", deptCode: "BE" },
+    { code: "M3000", name: "TP tươi & sống", deptCode: "BE" },
+    { code: "M5200", name: "Rượu các loại", deptCode: "BA" },
+    { code: "M8000", name: "Thực phẩm nhân viên", deptCode: "ALL" },
+  ],
   vendors: [
     {
       code: "HUYỀN RAU",
       name: "VŨ THỊ HUYỀN",
       group: "RAU CỦ QUẢ",
+      warehouse: "BẾP",
       department: "BẾP",
       active: true,
       sortOrder: 1,
@@ -19,6 +26,7 @@ const DEFAULT_MOCK_DATA = {
       code: "XANH ĐỨC",
       name: "TRẦN THỊ XANH",
       group: "THỊT HEO",
+      warehouse: "BẾP",
       department: "BẾP",
       active: true,
       sortOrder: 2,
@@ -33,7 +41,9 @@ const DEFAULT_MOCK_DATA = {
       code: "HH-B-001",
       name: "Thịt ba chỉ heo",
       category: "Thịt tươi",
+      warehouse: "BẾP",
       department: "BẾP",
+      costGroupCode: "M3000",
       baseUnit: "Kg",
       units: [
         { label: "Kg", factor: 1, isBase: true, isDefault: false },
@@ -46,7 +56,9 @@ const DEFAULT_MOCK_DATA = {
       code: "HH-B-002",
       name: "Hành tây tím",
       category: "Rau củ",
+      warehouse: "BẾP",
       department: "BẾP",
+      costGroupCode: "M1000",
       baseUnit: "Kg",
       units: [{ label: "Kg", factor: 1, isBase: true, isDefault: false }],
       orderedBaseQty: 0,
@@ -56,7 +68,9 @@ const DEFAULT_MOCK_DATA = {
       code: "HH-B-003",
       name: "Dầu ăn tinh luyện",
       category: "Gia vị",
+      warehouse: "BẾP",
       department: "BẾP",
+      costGroupCode: "M1000",
       baseUnit: "Lít",
       units: [
         { label: "Lít", factor: 1, isBase: true, isDefault: false },
@@ -69,7 +83,9 @@ const DEFAULT_MOCK_DATA = {
       code: "HH-S-001",
       name: "Bia tươi keg 30L",
       category: "Đồ uống",
+      warehouse: "BÀN",
       department: "BÀN",
+      costGroupCode: "M5200",
       baseUnit: "Lít",
       units: [
         { label: "Lít", factor: 1, isBase: true, isDefault: false },
@@ -82,7 +98,9 @@ const DEFAULT_MOCK_DATA = {
       code: "HH-S-002",
       name: "Nước suối chai 500ml",
       category: "Đồ uống",
+      warehouse: "BÀN",
       department: "BÀN",
+      costGroupCode: "M5200",
       baseUnit: "Chai",
       units: [
         { label: "Chai", factor: 1, isBase: true, isDefault: false },
@@ -174,6 +192,7 @@ function mockGetDailyOrderReceiveData(targetDate, _forceRefresh) {
     ok: true,
     date: dateStr,
     departments: [...DEFAULT_MOCK_DATA.departments],
+    costGroups: [...DEFAULT_MOCK_DATA.costGroups],
     items,
     vendors: activeVendors,
     suppliers,
@@ -207,7 +226,10 @@ function mockSubmitOrderReceiveBatch(payload) {
       mode: entry.mode || payload.mode,
       code: entry.code,
       name: entry.name,
-      department: entry.department || payload.departmentScope || "",
+      warehouse:
+        entry.warehouse || entry.department || payload.departmentScope || "",
+      department:
+        entry.department || entry.warehouse || payload.departmentScope || "",
       staffName: String(payload.staffName || "").trim(),
       supplierName,
       qty: entry.qty,

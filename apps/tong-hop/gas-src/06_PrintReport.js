@@ -10,14 +10,12 @@ const DEPT_NAME_MAP = {
   BA: "BÀN"
 };
 
-
 function resolveDepartmentFilter(rawInput) {
   const cleaned = String(rawInput || "").trim().toUpperCase();
   if (!cleaned || cleaned === "ALL" || cleaned === "TẤT CẢ" || cleaned === "TAT CA") {
     return { code: "ALL", label: "" };
   }
 
-  // Cho phép người dùng nhập mã (BE, BA) hoặc nhập trực tiếp tên (BẾP, BÀN)
   if (DEPT_NAME_MAP[cleaned]) {
     return { code: cleaned, label: DEPT_NAME_MAP[cleaned] };
   }
@@ -54,7 +52,7 @@ function renderCostReport() {
   }
 
   // 1. Lấy trực tiếp KY_THANG từ bảng CONFIG
-  const cfgMap = getConfigMap(ss);
+  const cfgMap = getReportConfigMap_(ss);
   const kySel = String(cfgMap.get("KY_THANG") || "").trim();
   if (!kySel) {
     showMessageSafe("Không tìm thấy hoặc giá trị trống cho KY_THANG trong bảng CONFIG.");
@@ -86,31 +84,16 @@ function renderCostReport() {
 
   // Ánh xạ cột số lượng, giá trị và tiêu đề báo cáo trên BC_TIEU_HAO (A=1 ... R=18)
   const metricColMap = {
-    SL_DAU: { qtyCol: 8, valCol: 14, title: "BÁO CÁO TỒN ĐẦU KỲ" },          // H, N
-    SL_NHAP: { qtyCol: 9, valCol: 15, title: "BÁO CÁO MUA HÀNG" },            // I, O
-    SL_DIEU_CHINH: { qtyCol: 10, valCol: 16, title: "BÁO CÁO ĐIỀU CHỈNH" },  // J, P
-    SL_CUOI: { qtyCol: 11, valCol: 17, title: "BÁO CÁO TỒN KHO" },            // K, Q
-    SL_TIEU_HAO: { qtyCol: 12, valCol: 18, title: "BÁO CÁO TIÊU HAO" }        // L, R
+    SL_DAU: { qtyCol: 8, valCol: 14, title: "BÁO CÁO TỒN ĐẦU KỲ" },
+    SL_NHAP: { qtyCol: 9, valCol: 15, title: "BÁO CÁO MUA HÀNG" },
+    SL_DIEU_CHINH: { qtyCol: 10, valCol: 16, title: "BÁO CÁO ĐIỀU CHỈNH" },
+    SL_CUOI: { qtyCol: 11, valCol: 17, title: "BÁO CÁO TỒN KHO" },
+    SL_TIEU_HAO: { qtyCol: 12, valCol: 18, title: "BÁO CÁO TIÊU HAO" }
   };
   const cols = metricColMap[metricSel] || metricColMap.SL_CUOI;
 
-  // Đọc DIM_TABLE (E=5: Ma_Chi_Phi, F=6: Ten_Nhom_Chi_Phi, H=8: Thu_Tu_In)
-  const dimLastRow = dimSheet.getLastRow();
-  const dimMap = new Map();
-  if (dimLastRow >= 2) {
-    const dimVals = dimSheet.getRange(2, 5, dimLastRow - 1, 4).getValues();
-    for (const r of dimVals) {
-      const code = String(r[0] || "").trim().toUpperCase();
-      const name = String(r[1] || "").trim();
-      const sortOrder = Number(r[3]);
-      if (code) {
-        dimMap.set(code, {
-          name: name || code,
-          order: Number.isFinite(sortOrder) && r[3] !== "" ? sortOrder : 9999
-        });
-      }
-    }
-  }
+  // Đọc thông tin nhóm chi phí từ DIM_TABLE theo header (có fallback sang vị trí cột cũ)
+  const dimMap = buildCostGroupMetaMap_(ss, dimSheet);
 
   // Đọc BC_TIEU_HAO từ hàng 2
   const factLastRow = factSheet.getLastRow();
@@ -169,7 +152,6 @@ function renderCostReport() {
       return a.name.localeCompare(b.name, "vi");
     });
 
-  // Bảng màu nền thân thiện khi in (đen trắng và màu)
   const COLOR_HEADER = "#D9E1F2";
   const COLOR_GROUP = "#EDF2F8";
   const COLOR_ZEBRA_EVEN = "#FFFFFF";
@@ -179,7 +161,7 @@ function renderCostReport() {
 
   const output = [["STT", "Nhóm / Tên NVL", "ĐVT", "Số lượng", "Giá trị"]];
   const bgMatrix = [[COLOR_HEADER, COLOR_HEADER, COLOR_HEADER, COLOR_HEADER, COLOR_HEADER]];
-  const boldSheetRows = [START_ROW]; // Tô đậm tiêu đề
+  const boldSheetRows = [START_ROW];
   let grandVal = 0;
 
   filteredGroups.forEach((grp, gIdx) => {
@@ -215,20 +197,18 @@ function renderCostReport() {
   output.push(["", "", "", "", ""]);
   bgMatrix.push([null, null, null, null, null]);
 
-  // Cột A (index 0): căn trái + 16 khoảng trắng đầu; Cột E (index 4): căn phải + 16 khoảng trắng cuối
   output.push([padLeft + "NGƯỜI LẬP", "", "", "", "XÁC NHẬN BỘ PHẬN" + padRight]);
   bgMatrix.push([null, null, null, null, null]);
   const footerRow = START_ROW + output.length - 1;
   boldSheetRows.push(footerRow);
 
-  // Dọn sạch vùng tiêu đề (hàng 1-2) và vùng bảng (từ A4 trở xuống)
-  const topBannerRange = reportSheet.getRange(1, 1, 2, 5); // A1:E2
+  const topBannerRange = reportSheet.getRange(1, 1, 2, 5);
   topBannerRange.getMergedRanges().forEach(merged => merged.breakApart());
   topBannerRange.clearContent();
   topBannerRange.setFontWeight("normal");
 
   const maxRows = Math.max(reportSheet.getMaxRows() - START_ROW + 1, output.length);
-  const oldRange = reportSheet.getRange(START_ROW, START_COL, maxRows, 8); // A:H để dọn sạch tàn dư cũ
+  const oldRange = reportSheet.getRange(START_ROW, START_COL, maxRows, 8);
 
   oldRange.getMergedRanges().forEach(merged => merged.breakApart());
   oldRange.clearContent();
@@ -236,7 +216,6 @@ function renderCostReport() {
   oldRange.setBackground(null);
   oldRange.setFontWeight("normal");
 
-  // Ghi tiêu đề báo cáo ở hàng 1 và nhãn tháng định dạng mm/yyyy ở hàng 2
   const monthLabel = formatMonthLabel(kySel);
   const deptSuffix = dept.label ? " - BỘ PHẬN " + dept.label : "";
 
@@ -256,22 +235,21 @@ function renderCostReport() {
     .setHorizontalAlignment("center")
     .setVerticalAlignment("middle");
 
-  const fullRange = reportSheet.getRange(START_ROW, START_COL, output.length, 5); // A:E
+  const fullRange = reportSheet.getRange(START_ROW, START_COL, output.length, 5);
   fullRange.setValues(output);
   fullRange.setBackgrounds(bgMatrix);
   fullRange.setVerticalAlignment("middle");
 
-  // Định dạng riêng vùng bảng số liệu (từ A4 đến hết dòng TỔNG CỘNG)
   const tableRowCount = grandTotalRow - START_ROW + 1;
   const tableRange = reportSheet.getRange(START_ROW, START_COL, tableRowCount, 5);
 
   tableRange.setBorder(
-    true,  // top
-    true,  // left
-    true,  // bottom
-    true,  // right
-    true,  // vertical
-    true,  // horizontal
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
     "#595959",
     SpreadsheetApp.BorderStyle.SOLID
   );
@@ -285,15 +263,15 @@ function renderCostReport() {
 
   if (tableRowCount > 1) {
     const bodyRowCount = tableRowCount - 1;
-    reportSheet.getRange(START_ROW + 1, 1, bodyRowCount, 1).setHorizontalAlignment("center"); // Cột A: STT / La Mã
-    reportSheet.getRange(START_ROW + 1, 2, bodyRowCount, 1).setHorizontalAlignment("left");   // Cột B: Tên NVL / Nhóm
-    reportSheet.getRange(START_ROW + 1, 3, bodyRowCount, 1).setHorizontalAlignment("center"); // Cột C: ĐVT
+    reportSheet.getRange(START_ROW + 1, 1, bodyRowCount, 1).setHorizontalAlignment("center");
+    reportSheet.getRange(START_ROW + 1, 2, bodyRowCount, 1).setHorizontalAlignment("left");
+    reportSheet.getRange(START_ROW + 1, 3, bodyRowCount, 1).setHorizontalAlignment("center");
     reportSheet.getRange(START_ROW + 1, 4, bodyRowCount, 1)
       .setHorizontalAlignment("right")
-      .setNumberFormat("#,##0.##"); // Cột D: Số lượng
+      .setNumberFormat("#,##0.##");
     reportSheet.getRange(START_ROW + 1, 5, bodyRowCount, 1)
       .setHorizontalAlignment("right")
-      .setNumberFormat("#,##0");    // Cột E: Giá trị
+      .setNumberFormat("#,##0");
   }
 
   const boldRanges = boldSheetRows.map(r => "A" + r + ":E" + r);
@@ -313,6 +291,56 @@ function renderCostReport() {
   showMessageSafe(
     "Đã xuất " + cols.title + " (" + monthLabel + ") sang " + REPORT_SHEET_NAME + " | Bộ phận: " + deptDisplay
   );
+}
+
+function buildCostGroupMetaMap_(ss, dimSheet) {
+  const map = new Map();
+
+  // Ưu tiên đọc từ Google Sheets Table nếu có
+  try {
+    if (typeof readDimTablesFromSheet === "function") {
+      const dimData = readDimTablesFromSheet(ss, dimSheet.getName());
+      (dimData.nhomChiPhi || []).forEach((cp, idx) => {
+        const code = String(cp.Ma_Chi_Phi || "").trim().toUpperCase();
+        if (!code) return;
+        map.set(code, {
+          name: String(cp.Ten_Nhom_Chi_Phi || "").trim() || code,
+          order: idx + 1
+        });
+      });
+      if (map.size > 0) return map;
+    }
+  } catch (_e) {
+    // Fallback xuống đọc theo cột trên sheet
+  }
+
+  const lastRow = dimSheet.getLastRow();
+  const lastCol = dimSheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) return map;
+
+  const headers = dimSheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h || "").trim());
+  const codeIdx = headers.indexOf("Ma_Chi_Phi");
+  const nameIdx = headers.indexOf("Ten_Nhom_Chi_Phi");
+  const sortIdx = headers.indexOf("Thu_Tu_In") >= 0 ? headers.indexOf("Thu_Tu_In") : headers.indexOf("Thu_Tu");
+
+  const rows = dimSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  rows.forEach((r, idx) => {
+    const codeVal = codeIdx >= 0 ? r[codeIdx] : r[4];
+    const nameVal = nameIdx >= 0 ? r[nameIdx] : r[5];
+    const sortVal = sortIdx >= 0 ? r[sortIdx] : r[7];
+
+    const code = String(codeVal || "").trim().toUpperCase();
+    if (!code) return;
+    const name = String(nameVal || "").trim() || code;
+    const parsedSort = Number(sortVal);
+    const order = Number.isFinite(parsedSort) && sortVal !== "" ? parsedSort : idx + 1;
+
+    if (!map.has(code)) {
+      map.set(code, { name, order });
+    }
+  });
+
+  return map;
 }
 
 function formatMonthLabel(kyStr) {
@@ -355,7 +383,7 @@ function showMessageSafe(message) {
   }
 }
 
-function getConfigMap(ss) {
+function getReportConfigMap_(ss) {
   const cfgSheet = ss.getSheetByName("CONFIG");
   const map = new Map();
   if (!cfgSheet || cfgSheet.getLastRow() < 2) return map;

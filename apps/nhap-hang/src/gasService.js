@@ -27,7 +27,8 @@ export async function fetchDailyOrderReceiveData(date, forceRefresh = false) {
     code: String(v.code || "").trim(),
     name: String(v.name || "").trim(),
     group: String(v.group || "").trim(),
-    department: String(v.department || "").trim(),
+    warehouse: String(v.warehouse || v.department || "").trim(),
+    department: String(v.department || v.warehouse || "").trim(),
     note: String(v.note || "").trim(),
     _key: buildVendorKey(v, idx),
   }));

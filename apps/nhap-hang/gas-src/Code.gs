@@ -7,6 +7,8 @@ const SHEET_NAMES = {
   VENDOR: "NGUOI_BAN",
   DIM_DEPT: "Dim_Bo_Phan",
   DIM_COST_GROUP: "Dim_Nhom_Chi_Phi",
+  COST_EXCEPTION: "Ngoai_Le_CP",
+  MAP_COST_GROUP: "MAP_NHOM_CP",
 };
 
 function getTargetSpreadsheet() {
@@ -119,17 +121,51 @@ function getHeaderMap(sheet) {
   return map;
 }
 
-function getItemGroupColIdx_(itemMap) {
-  if (!itemMap) return undefined;
-  if (typeof itemMap["Nhom_Hang"] === "number") return itemMap["Nhom_Hang"];
-  if (typeof itemMap["Nhom_Chi_Phi"] === "number")
-    return itemMap["Nhom_Chi_Phi"];
+function getFirstColIdx_(mapObj, candidates) {
+  if (!mapObj || !Array.isArray(candidates)) return undefined;
+  for (const colName of candidates) {
+    if (typeof mapObj[colName] === "number") return mapObj[colName];
+  }
   return undefined;
+}
+
+function getItemGroupColIdx_(itemMap) {
+  return getFirstColIdx_(itemMap, ["Nhom_Hang", "Nhom_Chi_Phi"]);
 }
 
 function addToBucket_(mapObj, key, val) {
   if (!key) return;
   mapObj[key] = round4((mapObj[key] || 0) + round4(val));
+}
+
+function parseCostCodeList_(rawVal) {
+  const s = String(rawVal ?? "").trim();
+  if (!s) return [];
+  return Array.from(
+    new Set(
+      s
+        .split(/[,;|/]+/)
+        .map((part) =>
+          String(part || "")
+            .trim()
+            .toUpperCase(),
+        )
+        .filter(Boolean),
+    ),
+  );
+}
+
+function resolveCostCodeFromLabelOrCode_(
+  rawVal,
+  codeByNameUpper,
+  validCodeSet,
+) {
+  const s = String(rawVal ?? "").trim();
+  if (!s) return "";
+  const upper = s.toUpperCase();
+  if (validCodeSet.has(upper)) return upper;
+  if (codeByNameUpper.has(upper)) return codeByNameUpper.get(upper);
+  return upper;
 }
 
 function getDailyOrderReceiveData(targetDate) {
@@ -143,6 +179,8 @@ function getDailyOrderReceiveData(targetDate) {
   const vendorSheet = ss.getSheetByName(SHEET_NAMES.VENDOR);
   const deptSheet = ss.getSheetByName(SHEET_NAMES.DIM_DEPT);
   const costGroupSheet = ss.getSheetByName(SHEET_NAMES.DIM_COST_GROUP);
+  const exceptionSheet = ss.getSheetByName(SHEET_NAMES.COST_EXCEPTION);
+  const mapCostSheet = ss.getSheetByName(SHEET_NAMES.MAP_COST_GROUP);
 
   if (!itemSheet) {
     return { ok: false, error: "Không tìm thấy sheet DM_HANG_HOA." };
@@ -166,8 +204,28 @@ function getDailyOrderReceiveData(targetDate) {
 
   const costGroups = [];
   const costGroupLabelByCode = {};
+  const validCostCodeSet = new Set();
+  const costCodeByNameUpper = new Map();
+
   if (costGroupSheet && costGroupSheet.getLastRow() > 1) {
     const cgMap = getHeaderMap(costGroupSheet);
+    const cgCodeCol = getFirstColIdx_(cgMap, [
+      "Ma_Chi_Phi",
+      "Ma_Nhom_CP",
+      "Ma_Nhom_Chi_Phi",
+      "Code",
+    ]);
+    const cgNameCol = getFirstColIdx_(cgMap, [
+      "Ten_Nhom_Chi_Phi",
+      "Ten_Chi_Phi",
+      "Ten_Nhom_CP",
+      "Name",
+    ]);
+    const cgDeptCol = getFirstColIdx_(cgMap, [
+      "Ma_Bo_Phan",
+      "Bo_Phan",
+      "Kho_Hang",
+    ]);
     const cgRows = costGroupSheet
       .getRange(
         2,
@@ -177,11 +235,16 @@ function getDailyOrderReceiveData(targetDate) {
       )
       .getValues();
     for (const r of cgRows) {
-      const code = String(r[cgMap["Ma_Chi_Phi"]] ?? "")
-        .trim()
-        .toUpperCase();
-      const name = String(r[cgMap["Ten_Nhom_Chi_Phi"]] ?? "").trim();
-      const deptCode = normalizeDeptCode(r[cgMap["Ma_Bo_Phan"]]);
+      const code =
+        typeof cgCodeCol === "number"
+          ? String(r[cgCodeCol] ?? "")
+              .trim()
+              .toUpperCase()
+          : "";
+      const name =
+        typeof cgNameCol === "number" ? String(r[cgNameCol] ?? "").trim() : "";
+      const deptCode =
+        typeof cgDeptCol === "number" ? normalizeDeptCode(r[cgDeptCol]) : "";
       if (!code) continue;
       costGroups.push({
         code,
@@ -189,11 +252,152 @@ function getDailyOrderReceiveData(targetDate) {
         deptCode,
       });
       costGroupLabelByCode[code] = name || code;
+      validCostCodeSet.add(code);
+      if (name && !costCodeByNameUpper.has(name.toUpperCase())) {
+        costCodeByNameUpper.set(name.toUpperCase(), code);
+      }
+    }
+  }
+
+  // Bước 2: Bảng MAP_NHOM_CP tra theo bộ khóa (Nhom_Hang + Bo_Phan)
+  const mapCostByGroupAndDept = {};
+  const mapCostByGroupOnly = {};
+
+  if (mapCostSheet && mapCostSheet.getLastRow() > 1) {
+    const mcMap = getHeaderMap(mapCostSheet);
+    const mcGroupCol = getFirstColIdx_(mcMap, [
+      "Nhom_Hang",
+      "Ten_Nhom_Hang",
+      "Nhom_Chi_Phi",
+    ]);
+    const mcDeptCol = getFirstColIdx_(mcMap, [
+      "Bo_Phan",
+      "Ma_Bo_Phan",
+      "Kho_Hang",
+      "Ma_Kho",
+    ]);
+    const mcCostCol = getFirstColIdx_(mcMap, [
+      "Ma_Chi_Phi",
+      "Ma_Chi_Phi_Mac_Dinh",
+      "Ma_Nhom_CP",
+      "Ten_Nhom_Chi_Phi",
+      "Cost_Group",
+    ]);
+    const mcRows = mapCostSheet
+      .getRange(
+        2,
+        1,
+        mapCostSheet.getLastRow() - 1,
+        mapCostSheet.getLastColumn(),
+      )
+      .getValues();
+
+    for (const r of mcRows) {
+      const groupName =
+        typeof mcGroupCol === "number"
+          ? String(r[mcGroupCol] ?? "").trim()
+          : "";
+      const deptVal =
+        typeof mcDeptCol === "number" ? normalizeDeptCode(r[mcDeptCol]) : "";
+      const rawCp =
+        typeof mcCostCol === "number" ? String(r[mcCostCol] ?? "").trim() : "";
+      const cpCode = resolveCostCodeFromLabelOrCode_(
+        rawCp,
+        costCodeByNameUpper,
+        validCostCodeSet,
+      );
+      if (!groupName || !cpCode) continue;
+
+      const groupUpper = groupName.toUpperCase();
+      if (deptVal && deptVal !== "ALL") {
+        const pairKey = `${groupUpper}||${deptVal}`;
+        if (!mapCostByGroupAndDept[pairKey]) {
+          mapCostByGroupAndDept[pairKey] = cpCode;
+        }
+      }
+      if (!mapCostByGroupOnly[groupUpper]) {
+        mapCostByGroupOnly[groupUpper] = cpCode;
+      }
+    }
+  }
+
+  // Bước 3: Bảng Ngoai_Le_CP lưu các nhóm chi phí ngoại lệ theo Ma_Hang (và Bo_Phan nếu có)
+  const exceptionRowsByItemCode = {};
+  if (exceptionSheet && exceptionSheet.getLastRow() > 1) {
+    const exMap = getHeaderMap(exceptionSheet);
+    const exCodeCol = getFirstColIdx_(exMap, [
+      "Ma_Hang",
+      "Ma_San_Pham",
+      "Code",
+    ]);
+    const exDeptCol = getFirstColIdx_(exMap, [
+      "Bo_Phan",
+      "Ma_Bo_Phan",
+      "Kho_Hang",
+      "Ma_Kho",
+    ]);
+    const exCostCol = getFirstColIdx_(exMap, [
+      "Ma_Chi_Phi",
+      "Ds_Ma_Chi_Phi",
+      "Ma_Chi_Phi_Ngoai_Le",
+      "Ma_Chi_Phi_Cho_Phep",
+      "Nhom_Chi_Phi",
+    ]);
+    const exActiveCol = getFirstColIdx_(exMap, ["Trang_Thai", "Active"]);
+    const exRows = exceptionSheet
+      .getRange(
+        2,
+        1,
+        exceptionSheet.getLastRow() - 1,
+        exceptionSheet.getLastColumn(),
+      )
+      .getValues();
+
+    for (const r of exRows) {
+      if (typeof exActiveCol === "number") {
+        const activeVal = r[exActiveCol];
+        if (activeVal !== "" && activeVal !== null && !toBool(activeVal)) {
+          continue;
+        }
+      }
+      const itemCode =
+        typeof exCodeCol === "number" ? String(r[exCodeCol] ?? "").trim() : "";
+      if (!itemCode) continue;
+
+      const deptRule =
+        typeof exDeptCol === "number"
+          ? normalizeDeptCode(r[exDeptCol]) || "ALL"
+          : "ALL";
+      const costCodes =
+        typeof exCostCol === "number"
+          ? parseCostCodeList_(r[exCostCol]).map((c) =>
+              resolveCostCodeFromLabelOrCode_(
+                c,
+                costCodeByNameUpper,
+                validCostCodeSet,
+              ),
+            )
+          : [];
+
+      if (costCodes.length === 0) continue;
+
+      if (!exceptionRowsByItemCode[itemCode]) {
+        exceptionRowsByItemCode[itemCode] = [];
+      }
+      exceptionRowsByItemCode[itemCode].push({
+        deptCode: deptRule,
+        codes: costCodes,
+      });
     }
   }
 
   const itemMap = getHeaderMap(itemSheet);
   const itemGroupColIdx = getItemGroupColIdx_(itemMap);
+  const itemDeptColIdx = getFirstColIdx_(itemMap, [
+    "Bo_Phan",
+    "Kho_Hang",
+    "Ma_Kho",
+  ]);
   const itemRows =
     itemSheet.getLastRow() > 1
       ? itemSheet
@@ -298,7 +502,6 @@ function getDailyOrderReceiveData(targetDate) {
           addToBucket_(cumOrderedUpToDateByCode, code, slQuyDoi);
         }
       } else if (mode === "adjust") {
-        // Điều chỉnh chỉ tác động lên vế Báo Hàng (âm để giảm báo, dương để tăng báo)
         if (rowDate === dateStr) {
           addToBucket_(orderedOnDateByCode, code, slQuyDoi);
         }
@@ -306,7 +509,6 @@ function getDailyOrderReceiveData(targetDate) {
           addToBucket_(cumOrderedUpToDateByCode, code, slQuyDoi);
         }
       } else {
-        // receive: luôn ghi nhận đúng số lượng & giá trị thực tế
         if (slQuyDoi <= 0) continue;
 
         const rawPrice = hasPriceCol ? Number(r[txMap["Don_Gia"]]) : 0;
@@ -379,21 +581,44 @@ function getDailyOrderReceiveData(targetDate) {
         : true;
     if (activeRaw !== "" && activeRaw !== null && !toBool(activeRaw)) continue;
 
-    const rawItemGroup =
+    // 1. Lấy Nhom_Hang + Bo_Phan từ DM_HANG_HOA
+    const itemGroup =
       typeof itemGroupColIdx === "number"
         ? String(r[itemGroupColIdx] ?? "").trim()
         : "";
-    const rawCostGroup =
-      typeof itemMap["Nhom_Chi_Phi"] === "number"
-        ? String(r[itemMap["Nhom_Chi_Phi"]] ?? "").trim()
+    const rawDept =
+      typeof itemDeptColIdx === "number"
+        ? String(r[itemDeptColIdx] ?? "").trim()
         : "";
-    const rawDept = String(r[itemMap["Bo_Phan"]] ?? "").trim();
     const deptCode = normalizeDeptCode(rawDept);
-    const department = deptLabelByCode[deptCode] || rawDept;
-    const itemGroup = rawItemGroup || rawCostGroup;
-    const costGroupCode = costGroupLabelByCode[rawCostGroup.toUpperCase()]
-      ? rawCostGroup.toUpperCase()
-      : "";
+    const warehouse = deptLabelByCode[deptCode] || rawDept;
+
+    // 2. Tra bộ khóa Nhom_Hang + Bo_Phan trong MAP_NHOM_CP -> mã chi phí mặc định
+    const groupUpper = itemGroup.toUpperCase();
+    const defaultCostGroupCode =
+      (groupUpper && deptCode
+        ? mapCostByGroupAndDept[`${groupUpper}||${deptCode}`]
+        : "") ||
+      (groupUpper ? mapCostByGroupOnly[groupUpper] : "") ||
+      "";
+
+    // 3. Kiểm tra Ma_Hang có trong Ngoai_Le_CP không để thêm nhóm chi phí ngoại lệ vào picker
+    const rawExList = exceptionRowsByItemCode[code] || [];
+    const exceptionSet = new Set();
+    for (const ex of rawExList) {
+      const exDept = ex.deptCode || "ALL";
+      if (exDept === "ALL" || !deptCode || exDept === deptCode) {
+        for (const c of ex.codes) {
+          if (c && c !== defaultCostGroupCode) {
+            exceptionSet.add(c);
+          }
+        }
+      }
+    }
+    const exceptionCostGroupCodes = Array.from(exceptionSet);
+    const costGroupCode =
+      defaultCostGroupCode || exceptionCostGroupCodes[0] || "";
+
     const baseUnit = String(r[itemMap["DVT_Chuan"]] ?? "").trim();
     const sortOrder =
       typeof itemMap["Thu_Tu"] === "number"
@@ -402,7 +627,7 @@ function getDailyOrderReceiveData(targetDate) {
 
     if (deptCode && deptCode !== "ALL" && !deptCodeSeen.has(deptCode)) {
       deptCodeSeen.add(deptCode);
-      departments.push({ code: deptCode, name: department || deptCode });
+      departments.push({ code: deptCode, name: warehouse || deptCode });
     }
 
     const activeMonths = Object.keys(activeMonthsByCode[code] || {});
@@ -443,7 +668,11 @@ function getDailyOrderReceiveData(targetDate) {
       itemGroup,
       category: itemGroup,
       costGroupCode,
-      department,
+      defaultCostGroupCode,
+      exceptionCostGroupCodes,
+      allowedCostGroupCodes: exceptionCostGroupCodes,
+      warehouse,
+      department: warehouse,
       deptCode,
       baseUnit,
       units,
@@ -469,6 +698,7 @@ function getDailyOrderReceiveData(targetDate) {
   const vendorsRaw = [];
   if (vendorSheet && vendorSheet.getLastRow() > 1) {
     const vMap = getHeaderMap(vendorSheet);
+    const vDeptColIdx = getFirstColIdx_(vMap, ["Kho_Hang", "Bo_Phan"]);
     const vRows = vendorSheet
       .getRange(2, 1, vendorSheet.getLastRow() - 1, vendorSheet.getLastColumn())
       .getValues();
@@ -484,7 +714,10 @@ function getDailyOrderReceiveData(targetDate) {
 
       const code = String(r[vMap["Ma_NCC"]] ?? "").trim();
       const group = String(r[vMap["Nhom_NCC"]] ?? "").trim();
-      const dept = String(r[vMap["Bo_Phan"]] ?? "").trim();
+      const dept =
+        typeof vDeptColIdx === "number"
+          ? String(r[vDeptColIdx] ?? "").trim()
+          : "";
       const sortOrder = Number(r[vMap["Thu_Tu"]]);
       const note = String(r[vMap["Ghi_Chu"]] ?? "").trim();
       const taxOrId = String(r[vMap["MST_CCCD"]] ?? "").trim();
@@ -495,6 +728,7 @@ function getDailyOrderReceiveData(targetDate) {
         code,
         name,
         group,
+        warehouse: dept,
         department: dept,
         note,
         taxOrId,
@@ -598,6 +832,7 @@ function submitOrderReceiveBatch(payload) {
     const now = new Date();
     const txMap = getHeaderMap(txSheet);
     const totalCols = Math.max(txSheet.getLastColumn(), 16);
+    const txDeptCol = getFirstColIdx_(txMap, ["Kho_Hang", "Bo_Phan"]);
 
     const colIdx = {
       Timestamp:
@@ -621,7 +856,7 @@ function submitOrderReceiveBatch(payload) {
         typeof txMap["Thanh_Tien"] === "number" ? txMap["Thanh_Tien"] : 10,
       Nguoi_Ban:
         typeof txMap["Nguoi_Ban"] === "number" ? txMap["Nguoi_Ban"] : 11,
-      Bo_Phan: typeof txMap["Bo_Phan"] === "number" ? txMap["Bo_Phan"] : 12,
+      Kho_Hang: typeof txDeptCol === "number" ? txDeptCol : 12,
       Nhom_Chi_Phi:
         typeof txMap["Nhom_Chi_Phi"] === "number" ? txMap["Nhom_Chi_Phi"] : 13,
       Nguoi_Thuc_Hien:
@@ -698,7 +933,11 @@ function submitOrderReceiveBatch(payload) {
             ? "Điều chỉnh"
             : "Báo Hàng";
       const deptCode = normalizeDeptCode(
-        entry.deptCode || entry.department || payload.departmentScope || "",
+        entry.deptCode ||
+          entry.warehouse ||
+          entry.department ||
+          payload.departmentScope ||
+          "",
       );
       const costGroupCode = String(
         entry.costGroupCode || payload.costGroupCode || "",
@@ -748,8 +987,8 @@ function submitOrderReceiveBatch(payload) {
         }
       }
 
-      if (colIdx.Bo_Phan >= 0 && deptCode) {
-        row[colIdx.Bo_Phan] = deptCode;
+      if (colIdx.Kho_Hang >= 0 && deptCode) {
+        row[colIdx.Kho_Hang] = deptCode;
       }
       if (colIdx.Nhom_Chi_Phi >= 0 && costGroupCode) {
         row[colIdx.Nhom_Chi_Phi] = costGroupCode;
@@ -782,8 +1021,3 @@ function submitOrderReceiveBatch(payload) {
     lock.releaseLock();
   }
 }
-// ```[cite: 7]
-
-// ### Cách kiểm tra nhanh
-// 1. Dán nội dung trên vào file `Code.gs` của app **Nhập Hàng**, lưu lại (`Ctrl + S`) và triển khai phiên bản mới nếu chạy web app[cite: 7].
-// 2. Thực hiện một phiếu **Nhận Hàng** và mở sheet `NHAT_KY_BAO_NHAN` để xác nhận cột `Nguoi_Ban` ghi giá trị `Ma_NCC` thay vì `Ten_NCC`[cite: 7].

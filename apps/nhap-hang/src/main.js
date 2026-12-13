@@ -17,6 +17,7 @@ import {
   getCardSelectedVendor,
   getDraftKey,
   getAvailableItemGroups,
+  hasExceptionRule,
   getCostGroupOptionsForItem,
   resolveItemCostGroup,
   getPendingEntries,
@@ -213,10 +214,13 @@ function renderPickerList() {
     )
       .trim()
       .toUpperCase();
+    const hasException = Boolean(item && hasExceptionRule(item));
 
     if (el.vendorPickerTitle) {
       el.vendorPickerTitle.textContent = item
-        ? `Nhóm chi phí: ${item.name}`
+        ? hasException
+          ? `Nhóm chi phí (Mặc định + Ngoại lệ): ${item.name}`
+          : `Nhóm chi phí: ${item.name}`
         : "Chọn nhóm chi phí";
     }
     if (el.vendorSheetSearchInput) {
@@ -227,7 +231,9 @@ function renderPickerList() {
     const options = getCostGroupOptionsForItem(item);
     const filteredOptions = kw
       ? options.filter((o) =>
-          foldVietnamese(`${o.code} ${o.name} ${o.deptLabel}`).includes(kw),
+          foldVietnamese(
+            `${o.code} ${o.name} ${o.deptLabel} ${o.sourceTag || ""}`,
+          ).includes(kw),
         )
       : options;
 
@@ -239,7 +245,11 @@ function renderPickerList() {
         >
           <div class="vendor-option-main">
             <div class="vendor-option-title">-- Nhóm chi phí --</div>
-            <div class="vendor-option-sub">Bỏ chọn nhóm chi phí cho dòng này</div>
+            <div class="vendor-option-sub">${
+              hasException
+                ? "Ưu tiên nhóm mặc định • Có mở thêm nhóm ngoại lệ"
+                : "Bỏ chọn nhóm chi phí cho dòng này"
+            }</div>
           </div>
           <div class="vendor-option-check">${!currentCode ? "✓" : ""}</div>
         </button>`
@@ -256,9 +266,10 @@ function renderPickerList() {
     const rowsHtml = filteredOptions
       .map((opt) => {
         const isSelected = opt.code === currentCode;
-        const subText = opt.deptLabel
-          ? `${opt.code} • ${opt.deptLabel}`
-          : opt.code;
+        const metaParts = [opt.code];
+        if (opt.deptLabel) metaParts.push(opt.deptLabel);
+        if (opt.sourceTag) metaParts.push(opt.sourceTag);
+        const subText = metaParts.join(" • ");
         return `
           <button
             type="button"
@@ -327,7 +338,8 @@ function renderPickerList() {
       const title = buildVendorShortTitle(v);
       const subParts = [];
       if (v.group) subParts.push(v.group);
-      if (v.department) subParts.push(v.department);
+      const whName = v.warehouse || v.department;
+      if (whName) subParts.push(whName);
       const subText = subParts.join(" • ") || "Nhà cung cấp";
 
       return `

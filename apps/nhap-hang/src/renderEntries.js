@@ -21,6 +21,7 @@ import {
   shouldHideFillRemaining,
   getSuggestedReceiveUnitQty,
   getItemCategoryName,
+  getItemWarehouseName,
   getCostGroupOptionsForItem,
   resolveItemCostGroup,
   getFilteredItems,
@@ -202,6 +203,7 @@ export function renderEntriesView(
       const remainingToReceive = getRemainingToReceiveBaseQty(item);
       const hideFill = shouldHideFillRemaining(item, draft);
       const hasOrderActivity = ordered > 0 || remainingToReceive > 0;
+      const warehouseName = getItemWarehouseName(item);
 
       const statusBadge = isReceive
         ? received > 0 && hideFill
@@ -315,8 +317,8 @@ export function renderEntriesView(
                 </div>
                 <div class="item-name">${escapeHtml(item.name)}</div>
                 ${
-                  !isReceive && item.department
-                    ? `<div class="item-sub">${escapeHtml(item.department)}</div>`
+                  !isReceive && warehouseName
+                    ? `<div class="item-sub">${escapeHtml(warehouseName)}</div>`
                     : ""
                 }
               </div>

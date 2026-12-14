@@ -447,6 +447,7 @@ function applyPickedValue(rawValue) {
       supplierKey: "",
       supplierCode: "",
       supplierName: "",
+      isExpense: false,
     };
     const chosenCost = String(rawValue || "")
       .trim()
@@ -483,6 +484,7 @@ function applyPickedValue(rawValue) {
       supplierKey: "",
       supplierCode: "",
       supplierName: "",
+      isExpense: false,
     };
     const found = rawValue
       ? state.vendors.find((v) => v._key === rawValue) || null
@@ -621,6 +623,7 @@ function clearSuggestedPriceIfNeeded(target) {
     supplierKey: "",
     supplierCode: "",
     supplierName: "",
+    isExpense: false,
   };
 
   state.drafts[key] = { ...cur, unitPrice: "" };
@@ -734,8 +737,9 @@ async function handleSubmit() {
           const totalPart =
             e.lineTotal > 0 ? ` (${formatQty(e.lineTotal)})` : "";
           const nccPart = e.supplierName ? ` [${e.supplierName}]` : "";
+          const typePart = e.isExpense ? " [Chi Phí]" : "";
           const notePart = e.note ? ` — ${e.note}` : "";
-          return `• ${e.name}: ${formatQty(e.convertedQty)} ${e.baseUnit}${totalPart}${nccPart}${notePart}`;
+          return `• ${e.name}: ${formatQty(e.convertedQty)} ${e.baseUnit}${totalPart}${nccPart}${typePart}${notePart}`;
         })
         .join("\n");
       const extra =

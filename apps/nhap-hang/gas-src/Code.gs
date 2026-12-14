@@ -103,10 +103,30 @@ function normalizeMode(rawMode) {
   if (s.includes("điều chỉnh") || s.includes("dieu chinh") || s === "adjust") {
     return "adjust";
   }
+  if (s.includes("chi phí") || s.includes("chi phi") || s === "expense") {
+    return "expense";
+  }
   if (s.includes("nhận hàng") || s.includes("nhan hang") || s === "receive") {
     return "receive";
   }
   return "order";
+}
+
+function isReceiveOrExpenseEntry(entry, payloadMode) {
+  if (
+    entry &&
+    (entry.isExpense === true ||
+      String(entry.loaiGiaoDich || "")
+        .trim()
+        .toLowerCase() === "chi phí" ||
+      String(entry.loaiGiaoDich || "")
+        .trim()
+        .toLowerCase() === "chi phi")
+  ) {
+    return true;
+  }
+  const m = normalizeMode((entry && entry.mode) || payloadMode);
+  return m === "receive" || m === "expense";
 }
 
 function getHeaderMap(sheet) {
@@ -259,7 +279,6 @@ function getDailyOrderReceiveData(targetDate) {
     }
   }
 
-  // Bước 2: Bảng MAP_NHOM_CP tra theo bộ khóa (Nhom_Hang + Bo_Phan)
   const mapCostByGroupAndDept = {};
   const mapCostByGroupOnly = {};
 
@@ -321,7 +340,6 @@ function getDailyOrderReceiveData(targetDate) {
     }
   }
 
-  // Bước 3: Bảng Ngoai_Le_CP lưu các nhóm chi phí ngoại lệ theo Ma_Hang (và Bo_Phan nếu có)
   const exceptionRowsByItemCode = {};
   if (exceptionSheet && exceptionSheet.getLastRow() > 1) {
     const exMap = getHeaderMap(exceptionSheet);
@@ -581,7 +599,6 @@ function getDailyOrderReceiveData(targetDate) {
         : true;
     if (activeRaw !== "" && activeRaw !== null && !toBool(activeRaw)) continue;
 
-    // 1. Lấy Nhom_Hang + Bo_Phan từ DM_HANG_HOA
     const itemGroup =
       typeof itemGroupColIdx === "number"
         ? String(r[itemGroupColIdx] ?? "").trim()
@@ -593,7 +610,6 @@ function getDailyOrderReceiveData(targetDate) {
     const deptCode = normalizeDeptCode(rawDept);
     const warehouse = deptLabelByCode[deptCode] || rawDept;
 
-    // 2. Tra bộ khóa Nhom_Hang + Bo_Phan trong MAP_NHOM_CP -> mã chi phí mặc định
     const groupUpper = itemGroup.toUpperCase();
     const defaultCostGroupCode =
       (groupUpper && deptCode
@@ -602,7 +618,6 @@ function getDailyOrderReceiveData(targetDate) {
       (groupUpper ? mapCostByGroupOnly[groupUpper] : "") ||
       "";
 
-    // 3. Kiểm tra Ma_Hang có trong Ngoai_Le_CP không để thêm nhóm chi phí ngoại lệ vào picker
     const rawExList = exceptionRowsByItemCode[code] || [];
     const exceptionSet = new Set();
     for (const ex of rawExList) {
@@ -876,7 +891,23 @@ function submitOrderReceiveBatch(payload) {
       const code = String(entry.code || "").trim();
       if (!code) continue;
 
-      const mode = normalizeMode(entry.mode || payload.mode);
+      const rawMode = normalizeMode(entry.mode || payload.mode);
+      const isExpense =
+        entry.isExpense === true ||
+        String(entry.loaiGiaoDich || "")
+          .trim()
+          .toLowerCase() === "chi phí" ||
+        String(entry.loaiGiaoDich || "")
+          .trim()
+          .toLowerCase() === "chi phi" ||
+        rawMode === "expense";
+      const mode =
+        rawMode === "adjust"
+          ? "adjust"
+          : isExpense || rawMode === "receive"
+            ? "receive"
+            : "order";
+
       const entrySupplierName = String(
         entry.supplierName || fallbackSupplierNameRaw,
       ).trim();
@@ -928,7 +959,9 @@ function submitOrderReceiveBatch(payload) {
 
       const loaiLabel =
         mode === "receive"
-          ? "Nhận Hàng"
+          ? isExpense
+            ? "Chi Phí"
+            : "Nhận Hàng"
           : mode === "adjust"
             ? "Điều chỉnh"
             : "Báo Hàng";

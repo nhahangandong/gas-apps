@@ -77,6 +77,21 @@ function renderCardCostGroupBtn(item, draft) {
   `;
 }
 
+function renderExpenseCheckbox(item, draft) {
+  const checked = Boolean(draft && draft.isExpense);
+  return `
+    <label class="card-expense-check${checked ? " is-checked" : ""}">
+      <input
+        type="checkbox"
+        data-action="toggle-expense"
+        data-code="${escapeHtml(item.code)}"
+        ${checked ? "checked" : ""}
+      />
+      <span>Chi phí</span>
+    </label>
+  `;
+}
+
 function calcLiveAdjustDeltaBaseQty(item, draft) {
   if (!item) return 0;
   const ordered = roundQty(item.orderedBaseQty);
@@ -173,10 +188,12 @@ export function renderEntriesView(
         supplierCode: "",
         supplierName: "",
         autoAdjust: false,
+        isExpense: false,
       };
       const activeUnit = units[draft.unitIndex] || units[0];
       const validQty = parseValidQty(draft.qty);
       const hasDraft = hasDraftActivity(draft);
+      const isExpense = isReceive && Boolean(draft.isExpense);
       const factor = getUnitFactor(activeUnit);
       const convertedQty =
         validQty !== null ? calcConvertedQty(validQty, factor) : 0;
@@ -206,13 +223,15 @@ export function renderEntriesView(
       const warehouseName = getItemWarehouseName(item);
 
       const statusBadge = isReceive
-        ? received > 0 && hideFill
-          ? `<span class="badge-done">Đã nhận đủ</span>`
-          : received > 0
-            ? `<span class="badge-done">Đã có phiếu nhận</span>`
-            : hasOrderActivity
-              ? `<span class="badge-warn">Chờ nhận</span>`
-              : ""
+        ? isExpense
+          ? `<span class="badge-warn">Chi phí</span>`
+          : received > 0 && hideFill
+            ? `<span class="badge-done">Đã nhận đủ</span>`
+            : received > 0
+              ? `<span class="badge-done">Đã có phiếu nhận</span>`
+              : hasOrderActivity
+                ? `<span class="badge-warn">Chờ nhận</span>`
+                : ""
         : ordered > 0
           ? `<span class="badge-done">Đã báo</span>`
           : `<span class="badge-warn">Chưa báo</span>`;
@@ -283,6 +302,9 @@ export function renderEntriesView(
         ? renderCardVendorPickerBtn(item, draft)
         : "";
       const cardCostBtn = isReceive ? renderCardCostGroupBtn(item, draft) : "";
+      const expenseCheckboxHtml = isReceive
+        ? renderExpenseCheckbox(item, draft)
+        : "";
       const notePlaceholder = isReceive
         ? "Diễn giải / ghi chú..."
         : "Ghi chú thêm cho món báo...";
@@ -297,13 +319,14 @@ export function renderEntriesView(
             placeholder="${escapeHtml(notePlaceholder)}"
             value="${escapeHtml(draft.note ?? "")}"
           />
+          ${expenseCheckboxHtml}
         </div>
       `;
 
       const hasPickers = Boolean(isReceive && (cardVendorBtn || cardCostBtn));
 
       return `
-        <article class="item-card${hasDraft ? " drafted" : ""}" data-card-code="${escapeHtml(item.code)}">
+        <article class="item-card${hasDraft ? " drafted" : ""}${isExpense ? " is-expense" : ""}" data-card-code="${escapeHtml(item.code)}">
           <div class="item-main">
             <div class="item-meta${isReceive ? "" : " is-order-meta"}">
               <div class="item-info-col">
@@ -381,10 +404,12 @@ export function syncCardLiveState(el, code) {
     note: "",
     costGroupCode: "",
     autoAdjust: false,
+    isExpense: false,
   };
   const activeUnit = units[draft.unitIndex] || units[0];
   const validQty = parseValidQty(draft.qty);
   const hasDraft = hasDraftActivity(draft);
+  const isExpense = state.activeMode === "RECEIVE" && Boolean(draft.isExpense);
   const factor = getUnitFactor(activeUnit);
   const convertedQty =
     validQty !== null ? calcConvertedQty(validQty, factor) : 0;
@@ -396,6 +421,12 @@ export function syncCardLiveState(el, code) {
       : 0;
 
   card.classList.toggle("drafted", hasDraft);
+  card.classList.toggle("is-expense", isExpense);
+  const expenseLabel = card.querySelector(".card-expense-check");
+  if (expenseLabel) {
+    expenseLabel.classList.toggle("is-checked", isExpense);
+  }
+
   const convertEl = card.querySelector(
     `[data-convert-code="${CSS.escape(code)}"]`,
   );

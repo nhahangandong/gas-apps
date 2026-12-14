@@ -316,6 +316,7 @@ export function bindAppEvents(
         supplierCode: "",
         supplierName: "",
         autoAdjust: false,
+        isExpense: false,
       };
       const nextDraft = { ...cur, autoAdjust: !Boolean(cur.autoAdjust) };
       if (!hasDraftActivity(nextDraft)) {
@@ -369,6 +370,7 @@ export function bindAppEvents(
         supplierCode: cur.supplierCode ?? "",
         supplierName: cur.supplierName ?? "",
         autoAdjust: Boolean(cur.autoAdjust),
+        isExpense: Boolean(cur.isExpense),
       };
 
       refreshEntriesAndCounters();
@@ -405,6 +407,7 @@ export function bindAppEvents(
       supplierCode: cur.supplierCode ?? "",
       supplierName: cur.supplierName ?? "",
       autoAdjust: Boolean(cur.autoAdjust),
+      isExpense: Boolean(cur.isExpense),
     };
 
     refreshEntriesAndCounters();
@@ -430,6 +433,7 @@ export function bindAppEvents(
       supplierCode: "",
       supplierName: "",
       autoAdjust: false,
+      isExpense: false,
     };
 
     if (action === "qty") {
@@ -462,7 +466,6 @@ export function bindAppEvents(
     const target = e.target;
     if (!target) return;
     const action = target.getAttribute("data-action");
-    if (action !== "unit") return;
     const code = target.getAttribute("data-code");
     if (!code) return;
 
@@ -478,7 +481,25 @@ export function bindAppEvents(
       supplierCode: "",
       supplierName: "",
       autoAdjust: false,
+      isExpense: false,
     };
+
+    if (action === "toggle-expense") {
+      const nextDraft = { ...cur, isExpense: Boolean(target.checked) };
+      if (!hasDraftActivity(nextDraft)) {
+        delete state.drafts[key];
+      } else {
+        state.drafts[key] = nextDraft;
+      }
+      syncCardLiveState(el, code);
+      updateStatusCountersAndFooter(el, {
+        isSubmittingLock: getIsSubmittingLock?.() || false,
+        onSyncViewport: syncBottomSearchOffset,
+      });
+      return;
+    }
+
+    if (action !== "unit") return;
 
     state.drafts[key] = { ...cur, unitIndex: parseInt(target.value, 10) || 0 };
     syncCardLiveState(el, code);

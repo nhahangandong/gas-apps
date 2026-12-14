@@ -1584,3 +1584,52 @@ body.is-summary-mode .bottom-search-bar {
   background: #ccfbf1;
   color: #115e59;
 }
+
+.item-card.is-expense {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+
+.item-note-row {
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.item-note-row .card-note-input {
+  flex: 1 1 auto;
+}
+
+.card-expense-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 29px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  user-select: none;
+}
+
+.card-expense-check input[type="checkbox"] {
+  margin: 0;
+  width: 13px;
+  height: 13px;
+  accent-color: #b45309;
+  cursor: pointer;
+}
+
+.card-expense-check.is-checked {
+  border-color: #f59e0b;
+  background: #fef3c7;
+  color: #92400e;
+  font-weight: 700;
+}

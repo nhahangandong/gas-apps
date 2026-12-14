@@ -168,6 +168,7 @@ export function hasDraftActivity(draft) {
   if (parseValidQty(draft.qty) !== null) return true;
   if (Boolean(String(draft.note || "").trim())) return true;
   if (Boolean(draft.autoAdjust)) return true;
+  if (Boolean(draft.isExpense)) return true;
   return false;
 }
 
@@ -589,6 +590,14 @@ export function getPendingEntries() {
         ? getCardSelectedVendor(item, draft)
         : null;
     const note = String(draft.note || "").trim();
+    const isExpense =
+      state.activeMode === "RECEIVE" && Boolean(draft.isExpense);
+    const loaiGiaoDich =
+      state.activeMode === "RECEIVE"
+        ? isExpense
+          ? "Chi Phí"
+          : "Nhận Hàng"
+        : "Báo Hàng";
 
     if (hasValidQty) {
       const unitPrice =
@@ -618,6 +627,8 @@ export function getPendingEntries() {
         unitPrice,
         lineTotal,
         note,
+        isExpense,
+        loaiGiaoDich,
         mode: modeLower,
         orderDate: state.date,
       });
@@ -652,6 +663,8 @@ export function getPendingEntries() {
           unitPrice: 0,
           lineTotal: 0,
           note: adjustNote,
+          isExpense: false,
+          loaiGiaoDich: "Điều chỉnh",
           mode: "adjust",
           orderDate: state.date,
         });

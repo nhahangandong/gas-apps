@@ -149,7 +149,7 @@ function mockGetDailyOrderReceiveData(targetDate, _forceRefresh) {
     if (!addedByCode[code]) {
       addedByCode[code] = { orderedBaseQty: 0, receivedBaseQty: 0 };
     }
-    if (row.mode === "receive") {
+    if (row.mode === "receive" || row.mode === "expense") {
       addedByCode[code].receivedBaseQty = round4(
         addedByCode[code].receivedBaseQty + round4(row.convertedQty),
       );
@@ -220,10 +220,20 @@ function mockSubmitOrderReceiveBatch(payload) {
     payload.mode === "receive" ? String(payload.supplierName || "").trim() : "";
 
   for (const entry of entries) {
+    const isExpense =
+      Boolean(entry.isExpense) ||
+      String(entry.loaiGiaoDich || "")
+        .trim()
+        .toLowerCase() === "chi phí" ||
+      String(entry.loaiGiaoDich || "")
+        .trim()
+        .toLowerCase() === "chi phi";
     store[dateStr].push({
       timestamp: nowIso,
       date: dateStr,
       mode: entry.mode || payload.mode,
+      loaiGiaoDich: entry.loaiGiaoDich || (isExpense ? "Chi Phí" : "Nhận Hàng"),
+      isExpense,
       code: entry.code,
       name: entry.name,
       warehouse:

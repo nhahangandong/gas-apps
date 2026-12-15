@@ -103,30 +103,40 @@ function normalizeMode(rawMode) {
   if (s.includes("điều chỉnh") || s.includes("dieu chinh") || s === "adjust") {
     return "adjust";
   }
-  if (s.includes("chi phí") || s.includes("chi phi") || s === "expense") {
-    return "expense";
-  }
-  if (s.includes("nhận hàng") || s.includes("nhan hang") || s === "receive") {
+  if (
+    s.includes("chi phí") ||
+    s.includes("chi phi") ||
+    s === "expense" ||
+    s.includes("nhận hàng") ||
+    s.includes("nhan hang") ||
+    s === "receive"
+  ) {
     return "receive";
   }
   return "order";
 }
 
-function isReceiveOrExpenseEntry(entry, payloadMode) {
-  if (
-    entry &&
-    (entry.isExpense === true ||
-      String(entry.loaiGiaoDich || "")
-        .trim()
-        .toLowerCase() === "chi phí" ||
-      String(entry.loaiGiaoDich || "")
-        .trim()
-        .toLowerCase() === "chi phi")
-  ) {
-    return true;
+function parseExpenseNoteBackend_(rawNote, fallbackName, fallbackUnit) {
+  const clean = String(rawNote ?? "").trim();
+  if (!clean) {
+    return {
+      name: String(fallbackName ?? "").trim(),
+      unitLabel: String(fallbackUnit ?? "").trim(),
+    };
   }
-  const m = normalizeMode((entry && entry.mode) || payloadMode);
-  return m === "receive" || m === "expense";
+  const match = clean.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+  if (match) {
+    const parsedName = String(match[1] || "").trim();
+    const parsedUnit = String(match[2] || "").trim();
+    return {
+      name: parsedName || String(fallbackName ?? "").trim(),
+      unitLabel: parsedUnit || String(fallbackUnit ?? "").trim(),
+    };
+  }
+  return {
+    name: clean,
+    unitLabel: String(fallbackUnit ?? "").trim(),
+  };
 }
 
 function getHeaderMap(sheet) {
@@ -891,23 +901,7 @@ function submitOrderReceiveBatch(payload) {
       const code = String(entry.code || "").trim();
       if (!code) continue;
 
-      const rawMode = normalizeMode(entry.mode || payload.mode);
-      const isExpense =
-        entry.isExpense === true ||
-        String(entry.loaiGiaoDich || "")
-          .trim()
-          .toLowerCase() === "chi phí" ||
-        String(entry.loaiGiaoDich || "")
-          .trim()
-          .toLowerCase() === "chi phi" ||
-        rawMode === "expense";
-      const mode =
-        rawMode === "adjust"
-          ? "adjust"
-          : isExpense || rawMode === "receive"
-            ? "receive"
-            : "order";
-
+      const mode = normalizeMode(entry.mode || payload.mode);
       const entrySupplierName = String(
         entry.supplierName || fallbackSupplierNameRaw,
       ).trim();
@@ -953,9 +947,13 @@ function submitOrderReceiveBatch(payload) {
         continue;
       }
 
-      const unitPrice =
-        mode === "receive" ? Math.max(round4(entry.unitPrice || 0), 0) : 0;
-      const lineTotal = mode === "receive" ? round4(qty * unitPrice) : 0;
+      const isExpense =
+        mode === "receive" &&
+        (toBool(entry.isExpense) ||
+          String(entry.loaiGiaoDich || "")
+            .trim()
+            .toLowerCase()
+            .includes("chi phí"));
 
       const loaiLabel =
         mode === "receive"
@@ -965,6 +963,23 @@ function submitOrderReceiveBatch(payload) {
           : mode === "adjust"
             ? "Điều chỉnh"
             : "Báo Hàng";
+
+      const noteText = String(
+        entry.note ?? entry.ghiChu ?? entry.dienGiai ?? "",
+      ).trim();
+
+      const rawEntryName = String(entry.name || "").trim();
+      const rawEntryUnit = String(
+        entry.unitLabel || entry.baseUnit || "",
+      ).trim();
+      const resolvedDisplay = isExpense
+        ? parseExpenseNoteBackend_(noteText, rawEntryName, rawEntryUnit)
+        : { name: rawEntryName, unitLabel: rawEntryUnit };
+
+      const unitPrice =
+        mode === "receive" ? Math.max(round4(entry.unitPrice || 0), 0) : 0;
+      const lineTotal = mode === "receive" ? round4(qty * unitPrice) : 0;
+
       const deptCode = normalizeDeptCode(
         entry.deptCode ||
           entry.warehouse ||
@@ -977,20 +992,15 @@ function submitOrderReceiveBatch(payload) {
       )
         .trim()
         .toUpperCase();
-      const noteText = String(
-        entry.note ?? entry.ghiChu ?? entry.dienGiai ?? "",
-      ).trim();
 
       const row = new Array(totalCols).fill("");
       row[colIdx.Timestamp] = now;
       row[colIdx.Ngay] = dateStr;
       row[colIdx.Loai_Giao_Dich] = loaiLabel;
       row[colIdx.Ma_Hang] = code;
-      row[colIdx.Ten_Hang] = String(entry.name || "").trim();
+      row[colIdx.Ten_Hang] = resolvedDisplay.name;
       row[colIdx.SL_Nhap] = qty;
-      row[colIdx.DVT_Nhap] = String(
-        entry.unitLabel || entry.baseUnit || "",
-      ).trim();
+      row[colIdx.DVT_Nhap] = resolvedDisplay.unitLabel;
       row[colIdx.He_So] = factor;
       row[colIdx.SL_Quy_Doi] = slQuyDoi;
 

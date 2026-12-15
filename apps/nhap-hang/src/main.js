@@ -693,6 +693,20 @@ async function handleSubmit() {
   const pending = getPendingEntries();
   if (pending.length === 0) return;
 
+  if (state.activeMode === "RECEIVE") {
+    const missingExpenseNoteEntry = pending.find(
+      (e) => e.isExpense && !String(e.note || "").trim(),
+    );
+    if (missingExpenseNoteEntry) {
+      focusCardField(missingExpenseNoteEntry.code, "note");
+      showModal(
+        "Thiếu diễn giải chi phí",
+        `Mục "${missingExpenseNoteEntry.originalName || missingExpenseNoteEntry.name}" (${missingExpenseNoteEntry.code}) đang chọn Chi phí. Vui lòng nhập theo mẫu: Tên dịch vụ (ĐVT).`,
+      );
+      return;
+    }
+  }
+
   if (state.activeMode === "RECEIVE" && state.vendors.length > 0) {
     const missingVendorEntry = pending.find(
       (e) => !e.supplierName && !e.supplierCode,
@@ -737,9 +751,13 @@ async function handleSubmit() {
           const totalPart =
             e.lineTotal > 0 ? ` (${formatQty(e.lineTotal)})` : "";
           const nccPart = e.supplierName ? ` [${e.supplierName}]` : "";
-          const typePart = e.isExpense ? " [Chi Phí]" : "";
+          const unitPart = e.unitLabel ? ` ${e.unitLabel}` : ` ${e.baseUnit}`;
+          const typePart =
+            state.activeMode === "RECEIVE" && e.loaiGiaoDich
+              ? ` <${e.loaiGiaoDich}>`
+              : "";
           const notePart = e.note ? ` — ${e.note}` : "";
-          return `• ${e.name}: ${formatQty(e.convertedQty)} ${e.baseUnit}${totalPart}${nccPart}${typePart}${notePart}`;
+          return `• ${e.name}: ${formatQty(e.qty)}${unitPart}${totalPart}${nccPart}${typePart}${notePart}`;
         })
         .join("\n");
       const extra =

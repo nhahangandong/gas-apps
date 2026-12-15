@@ -451,8 +451,16 @@ body.is-summary-mode .main-area {
   min-width: 0;
 }
 
-.item-info-col {
+.item-info-col,
+.item-controls-col {
   min-width: 0;
+}
+
+.item-controls-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 5px;
 }
 
 .badges {
@@ -529,18 +537,23 @@ body.is-summary-mode .main-area {
 }
 
 .item-sub-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 5px;
-  margin-top: 5px;
+  min-width: 0;
 }
 
 .item-note-row {
-  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .card-note-input {
   width: 100%;
+  flex: 1 1 auto;
   min-width: 0;
   height: 29px;
   padding: 0 8px;
@@ -564,7 +577,7 @@ body.is-summary-mode .main-area {
 
 .card-vendor-btn,
 .card-cost-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
@@ -578,7 +591,7 @@ body.is-summary-mode .main-area {
   font-weight: 600;
   cursor: pointer;
   min-width: 0;
-  width: 100%;
+  flex: 1 1 110px;
   text-align: left;
   transition:
     background-color 0.15s ease,
@@ -614,6 +627,53 @@ body.is-summary-mode .main-area {
   flex-shrink: 0;
   font-size: 11px;
   opacity: 0.75;
+}
+
+.card-expense-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.card-expense-toggle:hover {
+  border-color: #94a3b8;
+  background: #f1f5f9;
+}
+
+.card-expense-toggle.is-checked {
+  border-color: #f59e0b;
+  background: #fef3c7;
+  color: #92400e;
+  font-weight: 700;
+}
+
+.card-expense-checkbox {
+  margin: 0;
+  width: 13px;
+  height: 13px;
+  accent-color: #b45309;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.card-expense-text {
+  cursor: pointer;
+  line-height: 1;
 }
 
 .qty-box {
@@ -1290,17 +1350,16 @@ body.is-summary-mode .bottom-search-bar {
     grid-template-columns: minmax(280px, 1.2fr) minmax(220px, 1fr);
   }
 
+  .item-controls-col {
+    margin-top: 0;
+  }
+
   .item-sub-row {
     margin-top: 0;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
   }
 
   .item-note-row {
-    margin-top: 5px;
-  }
-
-  .item-meta.is-order-meta .item-note-row {
     margin-top: 0;
   }
 
@@ -1309,6 +1368,12 @@ body.is-summary-mode .bottom-search-bar {
     height: 32px;
     font-size: 12px;
     padding: 0 10px;
+  }
+
+  .card-expense-toggle {
+    height: 32px;
+    font-size: 12px;
+    padding: 0 9px;
   }
 
   .card-note-input {
@@ -1520,7 +1585,6 @@ body.is-summary-mode .bottom-search-bar {
   }
 
   .item-sub-row {
-    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
 
@@ -1534,12 +1598,19 @@ body.is-summary-mode .bottom-search-bar {
     height: 27px;
     font-size: 11px;
     padding: 0 6px;
+    flex: 1 1 95px;
+  }
+
+  .card-expense-toggle {
+    height: 27px;
+    font-size: 11px;
+    padding: 0 6px;
   }
 
   .qty-box {
-    width: 92px;
-    min-width: 86px;
-    flex: 0 0 92px;
+    width: 90px;
+    min-width: 84px;
+    flex: 0 0 90px;
   }
 
   .qty-input {
@@ -1588,48 +1659,4 @@ body.is-summary-mode .bottom-search-bar {
 .item-card.is-expense {
   border-color: #f59e0b;
   background: #fffbeb;
-}
-
-.item-note-row {
-  margin-top: 5px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.item-note-row .card-note-input {
-  flex: 1 1 auto;
-}
-
-.card-expense-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 29px;
-  padding: 0 7px;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-  flex-shrink: 0;
-  cursor: pointer;
-  user-select: none;
-}
-
-.card-expense-check input[type="checkbox"] {
-  margin: 0;
-  width: 13px;
-  height: 13px;
-  accent-color: #b45309;
-  cursor: pointer;
-}
-
-.card-expense-check.is-checked {
-  border-color: #f59e0b;
-  background: #fef3c7;
-  color: #92400e;
-  font-weight: 700;
 }

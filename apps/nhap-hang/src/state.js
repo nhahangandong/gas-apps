@@ -172,6 +172,32 @@ export function hasDraftActivity(draft) {
   return false;
 }
 
+export function parseExpenseNoteOverride(rawNote, fallbackName, fallbackUnit) {
+  const clean = String(rawNote || "").trim();
+  if (!clean) {
+    return {
+      name: String(fallbackName || "").trim(),
+      unitLabel: String(fallbackUnit || "").trim(),
+      hasOverride: false,
+    };
+  }
+  const match = clean.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+  if (match) {
+    const parsedName = String(match[1] || "").trim();
+    const parsedUnit = String(match[2] || "").trim();
+    return {
+      name: parsedName || String(fallbackName || "").trim(),
+      unitLabel: parsedUnit || String(fallbackUnit || "").trim(),
+      hasOverride: Boolean(parsedName),
+    };
+  }
+  return {
+    name: clean,
+    unitLabel: String(fallbackUnit || "").trim(),
+    hasOverride: true,
+  };
+}
+
 export function getRemainingToReceiveBaseQty(item) {
   if (!item) return 0;
   const ordered = roundQty(item.orderedBaseQty);
@@ -591,13 +617,18 @@ export function getPendingEntries() {
         : null;
     const note = String(draft.note || "").trim();
     const isExpense =
-      state.activeMode === "RECEIVE" && Boolean(draft.isExpense);
+      state.activeMode === "RECEIVE" ? Boolean(draft.isExpense) : false;
     const loaiGiaoDich =
       state.activeMode === "RECEIVE"
         ? isExpense
           ? "Chi Phí"
           : "Nhận Hàng"
         : "Báo Hàng";
+
+    const rawUnitLabel = activeUnit.label || item.baseUnit || "";
+    const resolvedDisplay = isExpense
+      ? parseExpenseNoteOverride(note, item.name, rawUnitLabel)
+      : { name: item.name, unitLabel: rawUnitLabel, hasOverride: false };
 
     if (hasValidQty) {
       const unitPrice =
@@ -609,7 +640,8 @@ export function getPendingEntries() {
 
       entries.push({
         code: item.code,
-        name: item.name,
+        name: resolvedDisplay.name,
+        originalName: item.name,
         warehouse: warehouseName,
         department: warehouseName,
         deptCode,
@@ -620,7 +652,7 @@ export function getPendingEntries() {
         itemGroup,
         category: itemGroup,
         baseUnit: item.baseUnit || "",
-        unitLabel: activeUnit.label || item.baseUnit || "",
+        unitLabel: resolvedDisplay.unitLabel,
         qty,
         factor,
         convertedQty: calcConvertedQty(qty, factor),
@@ -645,7 +677,8 @@ export function getPendingEntries() {
 
         entries.push({
           code: item.code,
-          name: item.name,
+          name: resolvedDisplay.name,
+          originalName: item.name,
           warehouse: warehouseName,
           department: warehouseName,
           deptCode,
@@ -656,15 +689,15 @@ export function getPendingEntries() {
           itemGroup,
           category: itemGroup,
           baseUnit: item.baseUnit || "",
-          unitLabel: item.baseUnit || activeUnit.label || "",
+          unitLabel: item.baseUnit || resolvedDisplay.unitLabel || "",
           qty: adjustBaseQty,
           factor: 1,
           convertedQty: adjustBaseQty,
           unitPrice: 0,
           lineTotal: 0,
           note: adjustNote,
-          isExpense: false,
-          loaiGiaoDich: "Điều chỉnh",
+          isExpense,
+          loaiGiaoDich,
           mode: "adjust",
           orderDate: state.date,
         });

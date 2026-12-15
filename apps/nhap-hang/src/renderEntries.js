@@ -77,18 +77,26 @@ function renderCardCostGroupBtn(item, draft) {
   `;
 }
 
-function renderExpenseCheckbox(item, draft) {
+function renderCardExpenseCheckbox(item, draft) {
   const checked = Boolean(draft && draft.isExpense);
+  const safeCode = String(item.code || "").replace(/[^a-zA-Z0-9_-]/g, "_");
+  const inputId = `exp_${safeCode}`;
+
   return `
-    <label class="card-expense-check${checked ? " is-checked" : ""}">
+    <div
+      class="card-expense-toggle${checked ? " is-checked" : ""}"
+      data-expense-label-code="${escapeHtml(item.code)}"
+    >
       <input
+        id="${escapeHtml(inputId)}"
         type="checkbox"
-        data-action="toggle-expense"
+        class="card-expense-checkbox"
+        data-action="expense"
         data-code="${escapeHtml(item.code)}"
         ${checked ? "checked" : ""}
       />
-      <span>Chi phí</span>
-    </label>
+      <label class="card-expense-text" for="${escapeHtml(inputId)}">Chi phí</label>
+    </div>
   `;
 }
 
@@ -187,13 +195,12 @@ export function renderEntriesView(
         supplierKey: "",
         supplierCode: "",
         supplierName: "",
-        autoAdjust: false,
         isExpense: false,
+        autoAdjust: false,
       };
       const activeUnit = units[draft.unitIndex] || units[0];
       const validQty = parseValidQty(draft.qty);
       const hasDraft = hasDraftActivity(draft);
-      const isExpense = isReceive && Boolean(draft.isExpense);
       const factor = getUnitFactor(activeUnit);
       const convertedQty =
         validQty !== null ? calcConvertedQty(validQty, factor) : 0;
@@ -223,15 +230,13 @@ export function renderEntriesView(
       const warehouseName = getItemWarehouseName(item);
 
       const statusBadge = isReceive
-        ? isExpense
-          ? `<span class="badge-warn">Chi phí</span>`
-          : received > 0 && hideFill
-            ? `<span class="badge-done">Đã nhận đủ</span>`
-            : received > 0
-              ? `<span class="badge-done">Đã có phiếu nhận</span>`
-              : hasOrderActivity
-                ? `<span class="badge-warn">Chờ nhận</span>`
-                : ""
+        ? received > 0 && hideFill
+          ? `<span class="badge-done">Đã nhận đủ</span>`
+          : received > 0
+            ? `<span class="badge-done">Đã có phiếu nhận</span>`
+            : hasOrderActivity
+              ? `<span class="badge-warn">Chờ nhận</span>`
+              : ""
         : ordered > 0
           ? `<span class="badge-done">Đã báo</span>`
           : `<span class="badge-warn">Chưa báo</span>`;
@@ -302,11 +307,13 @@ export function renderEntriesView(
         ? renderCardVendorPickerBtn(item, draft)
         : "";
       const cardCostBtn = isReceive ? renderCardCostGroupBtn(item, draft) : "";
-      const expenseCheckboxHtml = isReceive
-        ? renderExpenseCheckbox(item, draft)
+      const cardExpenseToggle = isReceive
+        ? renderCardExpenseCheckbox(item, draft)
         : "";
       const notePlaceholder = isReceive
-        ? "Diễn giải / ghi chú..."
+        ? draft.isExpense
+          ? "Tên dịch vụ (ĐVT), VD: Sửa bếp (Lần)..."
+          : "Diễn giải / ghi chú..."
         : "Ghi chú thêm cho món báo...";
 
       const noteInputHtml = `
@@ -319,14 +326,15 @@ export function renderEntriesView(
             placeholder="${escapeHtml(notePlaceholder)}"
             value="${escapeHtml(draft.note ?? "")}"
           />
-          ${expenseCheckboxHtml}
         </div>
       `;
 
-      const hasPickers = Boolean(isReceive && (cardVendorBtn || cardCostBtn));
+      const hasSubRow = Boolean(
+        isReceive && (cardVendorBtn || cardCostBtn || cardExpenseToggle),
+      );
 
       return `
-        <article class="item-card${hasDraft ? " drafted" : ""}${isExpense ? " is-expense" : ""}" data-card-code="${escapeHtml(item.code)}">
+        <article class="item-card${hasDraft ? " drafted" : ""}${isReceive && draft.isExpense ? " is-expense" : ""}" data-card-code="${escapeHtml(item.code)}">
           <div class="item-main">
             <div class="item-meta${isReceive ? "" : " is-order-meta"}">
               <div class="item-info-col">
@@ -347,10 +355,11 @@ export function renderEntriesView(
               </div>
               <div class="item-controls-col">
                 ${
-                  hasPickers
+                  hasSubRow
                     ? `<div class="item-sub-row">
                         ${cardVendorBtn}
                         ${cardCostBtn}
+                        ${cardExpenseToggle}
                       </div>`
                     : ""
                 }
@@ -403,13 +412,12 @@ export function syncCardLiveState(el, code) {
     unitPrice: undefined,
     note: "",
     costGroupCode: "",
-    autoAdjust: false,
     isExpense: false,
+    autoAdjust: false,
   };
   const activeUnit = units[draft.unitIndex] || units[0];
   const validQty = parseValidQty(draft.qty);
   const hasDraft = hasDraftActivity(draft);
-  const isExpense = state.activeMode === "RECEIVE" && Boolean(draft.isExpense);
   const factor = getUnitFactor(activeUnit);
   const convertedQty =
     validQty !== null ? calcConvertedQty(validQty, factor) : 0;
@@ -421,10 +429,31 @@ export function syncCardLiveState(el, code) {
       : 0;
 
   card.classList.toggle("drafted", hasDraft);
-  card.classList.toggle("is-expense", isExpense);
-  const expenseLabel = card.querySelector(".card-expense-check");
+  card.classList.toggle(
+    "is-expense",
+    state.activeMode === "RECEIVE" && Boolean(draft.isExpense),
+  );
+
+  const expenseLabel = card.querySelector(
+    `[data-expense-label-code="${CSS.escape(code)}"]`,
+  );
   if (expenseLabel) {
-    expenseLabel.classList.toggle("is-checked", isExpense);
+    expenseLabel.classList.toggle("is-checked", Boolean(draft.isExpense));
+  }
+  const expenseInput = card.querySelector(
+    `input[data-action="expense"][data-code="${CSS.escape(code)}"]`,
+  );
+  if (expenseInput && expenseInput.checked !== Boolean(draft.isExpense)) {
+    expenseInput.checked = Boolean(draft.isExpense);
+  }
+
+  const noteInput = card.querySelector(
+    `input[data-action="note"][data-code="${CSS.escape(code)}"]`,
+  );
+  if (noteInput && state.activeMode === "RECEIVE") {
+    noteInput.placeholder = draft.isExpense
+      ? "Tên dịch vụ (ĐVT), VD: Sửa bếp (Lần)..."
+      : "Diễn giải / ghi chú...";
   }
 
   const convertEl = card.querySelector(

@@ -318,7 +318,11 @@ export function bindAppEvents(
         autoAdjust: false,
         isExpense: false,
       };
-      const nextDraft = { ...cur, autoAdjust: !Boolean(cur.autoAdjust) };
+      const nextDraft = {
+        ...cur,
+        autoAdjust: !Boolean(cur.autoAdjust),
+        isExpense: Boolean(cur.isExpense),
+      };
       if (!hasDraftActivity(nextDraft)) {
         delete state.drafts[key];
       } else {
@@ -437,7 +441,11 @@ export function bindAppEvents(
     };
 
     if (action === "qty") {
-      const nextDraft = { ...cur, qty: target.value };
+      const nextDraft = {
+        ...cur,
+        qty: target.value,
+        isExpense: Boolean(cur.isExpense),
+      };
       if (!hasDraftActivity(nextDraft)) {
         delete state.drafts[key];
       } else {
@@ -445,9 +453,17 @@ export function bindAppEvents(
       }
     } else if (action === "price") {
       target.removeAttribute("data-suggested-price");
-      state.drafts[key] = { ...cur, unitPrice: target.value };
+      state.drafts[key] = {
+        ...cur,
+        unitPrice: target.value,
+        isExpense: Boolean(cur.isExpense),
+      };
     } else if (action === "note") {
-      const nextDraft = { ...cur, note: target.value };
+      const nextDraft = {
+        ...cur,
+        note: target.value,
+        isExpense: Boolean(cur.isExpense),
+      };
       if (!hasDraftActivity(nextDraft)) {
         delete state.drafts[key];
       } else {
@@ -484,7 +500,7 @@ export function bindAppEvents(
       isExpense: false,
     };
 
-    if (action === "toggle-expense") {
+    if (action === "toggle-expense" || action === "expense") {
       const nextDraft = { ...cur, isExpense: Boolean(target.checked) };
       if (!hasDraftActivity(nextDraft)) {
         delete state.drafts[key];
@@ -501,7 +517,11 @@ export function bindAppEvents(
 
     if (action !== "unit") return;
 
-    state.drafts[key] = { ...cur, unitIndex: parseInt(target.value, 10) || 0 };
+    state.drafts[key] = {
+      ...cur,
+      unitIndex: parseInt(target.value, 10) || 0,
+      isExpense: Boolean(cur.isExpense),
+    };
     syncCardLiveState(el, code);
     updateStatusCountersAndFooter(el, {
       isSubmittingLock: getIsSubmittingLock?.() || false,

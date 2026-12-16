@@ -46,7 +46,7 @@ export function bindAppEvents(
     if (!el.listContainer || !currentInput) return;
     const inputs = Array.from(
       el.listContainer.querySelectorAll(
-        'input[data-action="qty"], input[data-action="price"]',
+        'input[data-action="qty"], input[data-action="price"], input[data-action="total"]',
       ),
     );
     const idx = inputs.indexOf(currentInput);
@@ -292,7 +292,9 @@ export function bindAppEvents(
     const target = e.target;
     if (!target || !target.matches) return;
     if (
-      target.matches('input[data-action="qty"], input[data-action="price"]')
+      target.matches(
+        'input[data-action="qty"], input[data-action="price"], input[data-action="total"]',
+      )
     ) {
       e.preventDefault();
       focusNextEntryInput(target);
@@ -310,6 +312,8 @@ export function bindAppEvents(
         qty: "",
         unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
         unitPrice: undefined,
+        manualTotal: "",
+        isTotalManual: false,
         note: "",
         costGroupCode: "",
         supplierKey: "",
@@ -322,6 +326,8 @@ export function bindAppEvents(
         ...cur,
         autoAdjust: !Boolean(cur.autoAdjust),
         isExpense: Boolean(cur.isExpense),
+        isTotalManual: Boolean(cur.isTotalManual),
+        manualTotal: cur.manualTotal ?? "",
       };
       if (!hasDraftActivity(nextDraft)) {
         delete state.drafts[key];
@@ -363,11 +369,27 @@ export function bindAppEvents(
       const suggestedQty = getSuggestedReceiveUnitQty(item, activeUnit, cur);
       if (suggestedQty <= 0) return;
 
+      const nextPrice = cur.unitPrice;
+      const numPrice = parseFloat(nextPrice);
+      const hasManualTotal =
+        Boolean(cur.isTotalManual) &&
+        String(cur.manualTotal ?? "").trim() !== "" &&
+        Number.isFinite(parseFloat(cur.manualTotal));
+      const nextUnitPrice = hasManualTotal
+        ? String(roundQty(parseFloat(cur.manualTotal) / suggestedQty))
+        : nextPrice;
+
       state.drafts[key] = {
         ...cur,
         qty: formatQty(suggestedQty),
         unitIndex: unitIdx,
-        unitPrice: cur.unitPrice,
+        unitPrice: nextUnitPrice,
+        manualTotal: hasManualTotal
+          ? cur.manualTotal
+          : Number.isFinite(numPrice) && numPrice >= 0
+            ? String(roundQty(suggestedQty * numPrice))
+            : (cur.manualTotal ?? ""),
+        isTotalManual: hasManualTotal,
         note: cur.note ?? "",
         costGroupCode: cur.costGroupCode ?? "",
         supplierKey: cur.supplierKey ?? "",
@@ -405,6 +427,8 @@ export function bindAppEvents(
       qty: formatQty(pendingBase),
       unitIndex,
       unitPrice: cur.unitPrice,
+      manualTotal: cur.manualTotal ?? "",
+      isTotalManual: Boolean(cur.isTotalManual),
       note: cur.note ?? "",
       costGroupCode: cur.costGroupCode ?? "",
       supplierKey: cur.supplierKey ?? "",
@@ -421,7 +445,15 @@ export function bindAppEvents(
     const target = e.target;
     if (!target) return;
     const action = target.getAttribute("data-action");
-    if (action !== "qty" && action !== "price" && action !== "note") return;
+    if (
+      action !== "qty" &&
+      action !== "price" &&
+      action !== "total" &&
+      action !== "note"
+    ) {
+      return;
+    }
+
     const code = target.getAttribute("data-code");
     if (!code) return;
 
@@ -431,6 +463,8 @@ export function bindAppEvents(
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
       unitPrice: undefined,
+      manualTotal: "",
+      isTotalManual: false,
       note: "",
       costGroupCode: "",
       supplierKey: "",
@@ -440,35 +474,77 @@ export function bindAppEvents(
       isExpense: false,
     };
 
+    let nextDraft = {
+      ...cur,
+      isExpense: Boolean(cur.isExpense),
+      isTotalManual: Boolean(cur.isTotalManual),
+      manualTotal: cur.manualTotal ?? "",
+    };
+
     if (action === "qty") {
-      const nextDraft = {
-        ...cur,
-        qty: target.value,
-        isExpense: Boolean(cur.isExpense),
-      };
-      if (!hasDraftActivity(nextDraft)) {
-        delete state.drafts[key];
+      nextDraft.qty = target.value;
+      const q = parseFloat(nextDraft.qty);
+      if (nextDraft.isTotalManual) {
+        const mt = parseFloat(nextDraft.manualTotal);
+        if (Number.isFinite(q) && q > 0 && Number.isFinite(mt) && mt >= 0) {
+          nextDraft.unitPrice = String(roundQty(mt / q));
+        }
       } else {
-        state.drafts[key] = nextDraft;
+        const p = parseFloat(
+          nextDraft.unitPrice !== undefined
+            ? nextDraft.unitPrice
+            : item?.lastUnitPrice,
+        );
+        if (Number.isFinite(q) && q > 0 && Number.isFinite(p) && p >= 0) {
+          nextDraft.manualTotal = String(roundQty(q * p));
+        } else {
+          nextDraft.manualTotal = "";
+        }
       }
     } else if (action === "price") {
       target.removeAttribute("data-suggested-price");
-      state.drafts[key] = {
-        ...cur,
-        unitPrice: target.value,
-        isExpense: Boolean(cur.isExpense),
-      };
-    } else if (action === "note") {
-      const nextDraft = {
-        ...cur,
-        note: target.value,
-        isExpense: Boolean(cur.isExpense),
-      };
-      if (!hasDraftActivity(nextDraft)) {
-        delete state.drafts[key];
+      nextDraft.unitPrice = target.value;
+      nextDraft.isTotalManual = false;
+      const q = parseFloat(nextDraft.qty);
+      const p = parseFloat(nextDraft.unitPrice);
+      if (Number.isFinite(q) && q > 0 && Number.isFinite(p) && p >= 0) {
+        nextDraft.manualTotal = String(roundQty(q * p));
       } else {
-        state.drafts[key] = nextDraft;
+        nextDraft.manualTotal = "";
       }
+    } else if (action === "total") {
+      const rawTotal = target.value;
+      const mt = parseFloat(rawTotal);
+      const hasValidTotal =
+        String(rawTotal).trim() !== "" && Number.isFinite(mt) && mt >= 0;
+      nextDraft.manualTotal = rawTotal;
+      nextDraft.isTotalManual = hasValidTotal;
+      if (hasValidTotal) {
+        const q = parseFloat(nextDraft.qty);
+        if (Number.isFinite(q) && q > 0) {
+          nextDraft.unitPrice = String(roundQty(mt / q));
+        }
+      } else {
+        nextDraft.isTotalManual = false;
+        const q = parseFloat(nextDraft.qty);
+        const p = parseFloat(
+          nextDraft.unitPrice !== undefined
+            ? nextDraft.unitPrice
+            : item?.lastUnitPrice,
+        );
+        nextDraft.manualTotal =
+          Number.isFinite(q) && q > 0 && Number.isFinite(p) && p >= 0
+            ? String(roundQty(q * p))
+            : "";
+      }
+    } else if (action === "note") {
+      nextDraft.note = target.value;
+    }
+
+    if (!hasDraftActivity(nextDraft)) {
+      delete state.drafts[key];
+    } else {
+      state.drafts[key] = nextDraft;
     }
 
     syncCardLiveState(el, code);
@@ -491,6 +567,8 @@ export function bindAppEvents(
       qty: "",
       unitIndex: item ? getDefaultUnitIndex(item, state.activeMode) : 0,
       unitPrice: undefined,
+      manualTotal: "",
+      isTotalManual: false,
       note: "",
       costGroupCode: "",
       supplierKey: "",

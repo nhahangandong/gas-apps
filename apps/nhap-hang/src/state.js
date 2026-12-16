@@ -166,6 +166,12 @@ export function getDefaultPriceText(item) {
 export function hasDraftActivity(draft) {
   if (!draft || typeof draft !== "object") return false;
   if (parseValidQty(draft.qty) !== null) return true;
+  if (
+    Boolean(draft.isTotalManual) &&
+    String(draft.manualTotal ?? "").trim() !== ""
+  ) {
+    return true;
+  }
   if (Boolean(String(draft.note || "").trim())) return true;
   if (Boolean(draft.autoAdjust)) return true;
   if (Boolean(draft.isExpense)) return true;
@@ -593,6 +599,20 @@ export function getEffectivePriceText(item, draft) {
   return getDefaultPriceText(item);
 }
 
+export function getEffectiveLineTotal(item, draft) {
+  if (!draft) return 0;
+  if (draft.isTotalManual && String(draft.manualTotal ?? "").trim() !== "") {
+    const mt = parseFloat(draft.manualTotal);
+    return Number.isFinite(mt) && mt >= 0 ? roundQty(mt) : 0;
+  }
+  const qty = parseValidQty(draft.qty);
+  const priceVal = parseValidPrice(getEffectivePriceText(item, draft));
+  if (qty !== null && qty > 0 && priceVal > 0) {
+    return roundQty(calcLineTotal(qty, priceVal));
+  }
+  return 0;
+}
+
 export function getPendingEntries() {
   if (state.activeMode === "SUMMARY") return [];
   const entries = [];
@@ -631,12 +651,27 @@ export function getPendingEntries() {
       : { name: item.name, unitLabel: rawUnitLabel, hasOverride: false };
 
     if (hasValidQty) {
+      const isTotalManual =
+        state.activeMode === "RECEIVE" &&
+        Boolean(draft.isTotalManual) &&
+        String(draft.manualTotal ?? "").trim() !== "" &&
+        Number.isFinite(parseFloat(draft.manualTotal)) &&
+        parseFloat(draft.manualTotal) >= 0;
+      const lineTotal =
+        state.activeMode === "RECEIVE"
+          ? isTotalManual
+            ? roundQty(parseFloat(draft.manualTotal))
+            : calcLineTotal(
+                qty,
+                parseValidPrice(getEffectivePriceText(item, draft)),
+              )
+          : 0;
       const unitPrice =
         state.activeMode === "RECEIVE"
-          ? parseValidPrice(getEffectivePriceText(item, draft))
+          ? isTotalManual
+            ? roundQty(lineTotal / qty)
+            : parseValidPrice(getEffectivePriceText(item, draft))
           : 0;
-      const lineTotal =
-        state.activeMode === "RECEIVE" ? calcLineTotal(qty, unitPrice) : 0;
 
       entries.push({
         code: item.code,
@@ -658,6 +693,7 @@ export function getPendingEntries() {
         convertedQty: calcConvertedQty(qty, factor),
         unitPrice,
         lineTotal,
+        isTotalManual,
         note,
         isExpense,
         loaiGiaoDich,
@@ -695,6 +731,7 @@ export function getPendingEntries() {
           convertedQty: adjustBaseQty,
           unitPrice: 0,
           lineTotal: 0,
+          isTotalManual: false,
           note: adjustNote,
           isExpense,
           loaiGiaoDich,

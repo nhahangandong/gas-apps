@@ -1,3 +1,6 @@
+/* ==========================================================================
+   1. DESIGN TOKENS & BASE RESET
+   ========================================================================== */
 :root {
   --bg: #f1f5f9;
   --surface: #ffffff;
@@ -52,6 +55,21 @@ body {
   display: none !important;
 }
 
+.text-danger {
+  color: var(--rose-text) !important;
+}
+
+.text-primary {
+  color: var(--primary) !important;
+}
+
+.text-muted {
+  color: var(--muted) !important;
+}
+
+/* ==========================================================================
+   2. HEADER & TOP CONTROLS
+   ========================================================================== */
 .app-header {
   position: sticky;
   top: 0;
@@ -148,6 +166,7 @@ body {
   background: var(--primary-dark);
 }
 
+/* Mode Tabs */
 .nav-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -186,6 +205,7 @@ button.nav-tab.is-active {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 
+/* Header Setup Inputs & Clear Button */
 .receive-setup-bar,
 .order-staff-bar,
 .search-wrap,
@@ -265,7 +285,9 @@ button.nav-tab.is-active {
   box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.3);
 }
 
-.status-pills {
+/* Status Pills & Quick Filter Chips */
+.status-pills,
+.quick-filter-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
@@ -303,14 +325,6 @@ button.pill-btn.is-active {
   font-weight: 700;
 }
 
-.quick-filter-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-  min-width: 0;
-  max-width: 100%;
-}
-
 .quick-chip {
   appearance: none;
   width: 100%;
@@ -342,6 +356,9 @@ button.pill-btn.is-active {
   font-weight: 700;
 }
 
+/* ==========================================================================
+   3. MAIN CONTENT, STATES & ITEM CARDS
+   ========================================================================== */
 .main-area {
   max-width: 720px;
   margin: 0 auto;
@@ -407,6 +424,7 @@ body.is-summary-mode .main-area {
   cursor: pointer;
 }
 
+/* Item Card */
 .item-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -434,6 +452,11 @@ body.is-summary-mode .main-area {
   box-shadow:
     0 0 0 1px var(--accent),
     var(--shadow);
+}
+
+.item-card.is-expense {
+  border-color: #f59e0b;
+  background: #fffbeb;
 }
 
 .item-main {
@@ -536,6 +559,7 @@ body.is-summary-mode .main-area {
   color: var(--text-secondary);
 }
 
+/* Card Sub-controls: Vendor, Cost Group, Expense Toggle & Note */
 .item-sub-row {
   display: flex;
   flex-wrap: wrap;
@@ -676,6 +700,7 @@ body.is-summary-mode .main-area {
   line-height: 1;
 }
 
+/* Card Quantity, Unit, Price, Total & Actions */
 .qty-box {
   width: 98px;
   min-width: 90px;
@@ -710,6 +735,21 @@ body.is-summary-mode .main-area {
   padding: 3px 7px;
   font-size: 12px;
   font-weight: 600;
+}
+
+.total-input {
+  height: 30px;
+  padding: 3px 7px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+  background: #f8fafc;
+}
+
+.total-input.is-manual-total {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
 }
 
 .unit-select {
@@ -748,6 +788,24 @@ body.is-summary-mode .main-area {
   background: #d1fae5;
 }
 
+.adjust-order-btn {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.adjust-order-btn.is-active {
+  border-color: #0f766e;
+  background: #ccfbf1;
+  color: #115e59;
+}
+
 .convert-hint {
   font-size: 10.5px;
   font-weight: 700;
@@ -755,6 +813,9 @@ body.is-summary-mode .main-area {
   line-height: 1.25;
 }
 
+/* ==========================================================================
+   4. SUMMARY VIEW
+   ========================================================================== */
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -833,18 +894,9 @@ body.is-summary-mode .main-area {
   font-size: 12px;
 }
 
-.text-danger {
-  color: var(--rose-text) !important;
-}
-
-.text-primary {
-  color: var(--primary) !important;
-}
-
-.text-muted {
-  color: var(--muted) !important;
-}
-
+/* ==========================================================================
+   5. FIXED BOTTOM SEARCH BAR & FOOTER
+   ========================================================================== */
 .bottom-search-bar {
   display: block !important;
   position: fixed;
@@ -1026,6 +1078,13 @@ body.is-summary-mode .bottom-search-bar {
   cursor: not-allowed;
 }
 
+.desktop-kbd-hint {
+  display: none;
+}
+
+/* ==========================================================================
+   6. PICKER SHEET & MODAL
+   ========================================================================== */
 .vendor-backdrop {
   position: fixed;
   inset: 0;
@@ -1245,10 +1304,9 @@ body.is-summary-mode .bottom-search-bar {
   background: var(--primary-hover);
 }
 
-.desktop-kbd-hint {
-  display: none;
-}
-
+/* ==========================================================================
+   7. RESPONSIVE BREAKPOINTS
+   ========================================================================== */
 @media (min-width: 900px) {
   .container,
   .main-area,
@@ -1401,6 +1459,12 @@ body.is-summary-mode .bottom-search-bar {
 
   .price-input {
     width: 116px;
+    height: 34px;
+    font-size: 13px;
+  }
+
+  .total-input {
+    width: 124px;
     height: 34px;
     font-size: 13px;
   }
@@ -1637,26 +1701,4 @@ body.is-summary-mode .bottom-search-bar {
     font-size: 11px;
   }
 }
-
-.adjust-order-btn {
-  margin-top: 6px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #1e293b;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.adjust-order-btn.is-active {
-  border-color: #0f766e;
-  background: #ccfbf1;
-  color: #115e59;
-}
-
-.item-card.is-expense {
-  border-color: #f59e0b;
-  background: #fffbeb;
-}
+/* ```[cite: 24] */

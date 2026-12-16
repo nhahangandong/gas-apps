@@ -976,9 +976,33 @@ function submitOrderReceiveBatch(payload) {
         ? parseExpenseNoteBackend_(noteText, rawEntryName, rawEntryUnit)
         : { name: rawEntryName, unitLabel: rawEntryUnit };
 
-      const unitPrice =
+      const hasExplicitTotal =
+        mode === "receive" &&
+        (toBool(entry.isTotalManual) ||
+          (entry.lineTotal !== undefined &&
+            entry.lineTotal !== null &&
+            String(entry.lineTotal).trim() !== "" &&
+            isFinite(Number(entry.lineTotal))));
+      const explicitTotalVal = hasExplicitTotal
+        ? Math.max(round4(entry.lineTotal), 0)
+        : 0;
+      const rawUnitPrice =
         mode === "receive" ? Math.max(round4(entry.unitPrice || 0), 0) : 0;
-      const lineTotal = mode === "receive" ? round4(qty * unitPrice) : 0;
+
+      const lineTotal =
+        mode === "receive"
+          ? hasExplicitTotal
+            ? explicitTotalVal
+            : round4(qty * rawUnitPrice)
+          : 0;
+      const unitPrice =
+        mode === "receive"
+          ? hasExplicitTotal &&
+            qty > 0 &&
+            round4(qty * rawUnitPrice) !== lineTotal
+            ? round4(lineTotal / qty)
+            : rawUnitPrice
+          : 0;
 
       const deptCode = normalizeDeptCode(
         entry.deptCode ||

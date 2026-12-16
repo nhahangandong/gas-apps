@@ -26,6 +26,7 @@ import {
   resolveItemCostGroup,
   getFilteredItems,
   getEffectivePriceText,
+  getEffectiveLineTotal,
   hasDraftActivity,
 } from "./state.js";
 
@@ -190,6 +191,8 @@ export function renderEntriesView(
         qty: "",
         unitIndex: getDefaultUnitIndex(item, state.activeMode),
         unitPrice: undefined,
+        manualTotal: "",
+        isTotalManual: false,
         note: "",
         costGroupCode: "",
         supplierKey: "",
@@ -216,11 +219,16 @@ export function renderEntriesView(
         : suggestedPriceText;
       const isSuggestedPrice = !hasTouchedPrice && suggestedPriceText !== "";
 
-      const priceVal = parseValidPrice(getEffectivePriceText(item, draft));
-      const lineTotal =
-        validQty !== null && priceVal > 0
-          ? calcLineTotal(validQty, priceVal)
-          : 0;
+      const isManualTotal = Boolean(draft && draft.isTotalManual);
+      const computedLineTotal =
+        isReceive && validQty !== null ? getEffectiveLineTotal(item, draft) : 0;
+      const totalInputValue = isReceive
+        ? isManualTotal
+          ? String(draft.manualTotal ?? "")
+          : computedLineTotal > 0
+            ? String(roundQty(computedLineTotal))
+            : ""
+        : "";
 
       const ordered = roundQty(item.orderedBaseQty);
       const received = roundQty(item.receivedBaseQty);
@@ -298,10 +306,19 @@ export function renderEntriesView(
           />`
         : "";
 
-      const totalHint =
-        isReceive && lineTotal > 0
-          ? `<div class="convert-hint" data-total-code="${escapeHtml(item.code)}">Thành tiền: ${escapeHtml(formatQty(lineTotal))}</div>`
-          : `<div class="convert-hint hidden" data-total-code="${escapeHtml(item.code)}"></div>`;
+      const totalControl = isReceive
+        ? `<input
+            type="number"
+            step="any"
+            min="0"
+            inputmode="decimal"
+            placeholder="Thành tiền"
+            class="qty-input total-input${isManualTotal ? " is-manual-total" : ""}"
+            data-action="total"
+            data-code="${escapeHtml(item.code)}"
+            value="${escapeHtml(totalInputValue)}"
+          />`
+        : "";
 
       const cardVendorBtn = isReceive
         ? renderCardVendorPickerBtn(item, draft)
@@ -380,12 +397,12 @@ export function renderEntriesView(
               />
               ${unitControl}
               ${priceControl}
+              ${totalControl}
               ${fillPendingBtn}
               ${adjustOrderBtn}
               <div class="convert-hint${showConvert ? "" : " hidden"}" data-convert-code="${escapeHtml(item.code)}">
                 ${showConvert ? escapeHtml(formatConversionHint(convertedQty, item.baseUnit)) : ""}
               </div>
-              ${totalHint}
             </div>
           </div>
         </article>
@@ -410,6 +427,8 @@ export function syncCardLiveState(el, code) {
     qty: "",
     unitIndex: getDefaultUnitIndex(item, state.activeMode),
     unitPrice: undefined,
+    manualTotal: "",
+    isTotalManual: false,
     note: "",
     costGroupCode: "",
     isExpense: false,
@@ -422,11 +441,6 @@ export function syncCardLiveState(el, code) {
   const convertedQty =
     validQty !== null ? calcConvertedQty(validQty, factor) : 0;
   const showConvert = validQty !== null && factor !== 1;
-  const priceVal = parseValidPrice(getEffectivePriceText(item, draft));
-  const lineTotal =
-    state.activeMode === "RECEIVE" && validQty !== null && priceVal > 0
-      ? calcLineTotal(validQty, priceVal)
-      : 0;
 
   card.classList.toggle("drafted", hasDraft);
   card.classList.toggle(
@@ -456,6 +470,43 @@ export function syncCardLiveState(el, code) {
       : "Diễn giải / ghi chú...";
   }
 
+  const activeEl = document.activeElement;
+  if (state.activeMode === "RECEIVE") {
+    const priceInput = card.querySelector(
+      `input[data-action="price"][data-code="${CSS.escape(code)}"]`,
+    );
+    if (
+      priceInput &&
+      activeEl !== priceInput &&
+      draft.unitPrice !== undefined
+    ) {
+      const nextPriceStr = String(draft.unitPrice ?? "");
+      if (priceInput.value !== nextPriceStr) {
+        priceInput.value = nextPriceStr;
+      }
+    }
+
+    const totalInput = card.querySelector(
+      `input[data-action="total"][data-code="${CSS.escape(code)}"]`,
+    );
+    if (totalInput) {
+      const isManualTotal = Boolean(draft.isTotalManual);
+      totalInput.classList.toggle("is-manual-total", isManualTotal);
+      if (activeEl !== totalInput) {
+        const computedLineTotal =
+          validQty !== null ? getEffectiveLineTotal(item, draft) : 0;
+        const nextTotalStr = isManualTotal
+          ? String(draft.manualTotal ?? "")
+          : computedLineTotal > 0
+            ? String(roundQty(computedLineTotal))
+            : "";
+        if (totalInput.value !== nextTotalStr) {
+          totalInput.value = nextTotalStr;
+        }
+      }
+    }
+  }
+
   const convertEl = card.querySelector(
     `[data-convert-code="${CSS.escape(code)}"]`,
   );
@@ -464,13 +515,6 @@ export function syncCardLiveState(el, code) {
       ? formatConversionHint(convertedQty, item.baseUnit)
       : "";
     convertEl.classList.toggle("hidden", !showConvert);
-  }
-
-  const totalEl = card.querySelector(`[data-total-code="${CSS.escape(code)}"]`);
-  if (totalEl) {
-    totalEl.textContent =
-      lineTotal > 0 ? `Thành tiền: ${formatQty(lineTotal)}` : "";
-    totalEl.classList.toggle("hidden", lineTotal <= 0);
   }
 
   if (state.activeMode === "RECEIVE") {

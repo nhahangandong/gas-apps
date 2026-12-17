@@ -163,6 +163,20 @@ export function getDefaultPriceText(item) {
   return p > 0 ? formatQty(p) : "";
 }
 
+export function getItemOrderedNoteText(item) {
+  if (!item) return "";
+  if (String(item.orderedNoteText || "").trim()) {
+    return String(item.orderedNoteText || "").trim();
+  }
+  if (Array.isArray(item.orderedNotes) && item.orderedNotes.length > 0) {
+    return item.orderedNotes
+      .map((n) => String(n || "").trim())
+      .filter(Boolean)
+      .join(" • ");
+  }
+  return "";
+}
+
 export function hasDraftActivity(draft) {
   if (!draft || typeof draft !== "object") return false;
   if (parseValidQty(draft.qty) !== null) return true;

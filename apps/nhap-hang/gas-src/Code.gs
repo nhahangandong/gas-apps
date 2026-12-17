@@ -168,6 +168,16 @@ function addToBucket_(mapObj, key, val) {
   mapObj[key] = round4((mapObj[key] || 0) + round4(val));
 }
 
+function addNoteToBucket_(mapObj, key, noteVal) {
+  if (!key) return;
+  const clean = String(noteVal ?? "").trim();
+  if (!clean) return;
+  if (!mapObj[key]) mapObj[key] = [];
+  if (!mapObj[key].includes(clean)) {
+    mapObj[key].push(clean);
+  }
+}
+
 function parseCostCodeList_(rawVal) {
   const s = String(rawVal ?? "").trim();
   if (!s) return [];
@@ -451,6 +461,7 @@ function getDailyOrderReceiveData(targetDate) {
   }
 
   const orderedOnDateByCode = {};
+  const orderedNotesByCode = {};
   const receivedForOrderDateByCode = {};
   const receivedOnDateByCode = {};
   const receivedValueOnDateByCode = {};
@@ -472,6 +483,7 @@ function getDailyOrderReceiveData(targetDate) {
     const hasQtyCol = typeof txMap["SL_Nhap"] === "number";
     const hasVendorCol = typeof txMap["Nguoi_Ban"] === "number";
     const hasCostGroupCol = typeof txMap["Nhom_Chi_Phi"] === "number";
+    const hasNoteCol = typeof txMap["Ghi_Chu"] === "number";
     const typeColIdx =
       typeof txMap["Loai_Giao_Dich"] === "number"
         ? txMap["Loai_Giao_Dich"]
@@ -506,11 +518,15 @@ function getDailyOrderReceiveData(targetDate) {
             .trim()
             .toUpperCase()
         : "";
+      const rowNote = hasNoteCol
+        ? String(r[txMap["Ghi_Chu"]] ?? "").trim()
+        : "";
 
       if (mode === "order") {
         if (slQuyDoi <= 0) continue;
         if (rowDate === dateStr) {
           addToBucket_(orderedOnDateByCode, code, slQuyDoi);
+          addNoteToBucket_(orderedNotesByCode, code, rowNote);
           if (vendorName) {
             addToBucket_(
               orderedByCodeVendor,
@@ -663,6 +679,8 @@ function getDailyOrderReceiveData(targetDate) {
     const units = [{ label: baseUnit, factor: 1, isBase: true }, ...extraUnits];
 
     const orderedBaseQty = round4(Math.max(0, orderedOnDateByCode[code] || 0));
+    const orderedNotes = orderedNotesByCode[code] || [];
+    const orderedNoteText = orderedNotes.join(" • ");
     const receivedOnDateQty = round4(receivedOnDateByCode[code] || 0);
     const receivedForSelectedOrder = round4(
       receivedForOrderDateByCode[code] || 0,
@@ -704,6 +722,8 @@ function getDailyOrderReceiveData(targetDate) {
       activeMonths,
       isActiveInMonth,
       orderedBaseQty,
+      orderedNotes,
+      orderedNoteText,
       receivedOnDateQty,
       receivedBaseQty,
       receivedValue,

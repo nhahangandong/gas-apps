@@ -232,6 +232,136 @@ function getFormMasterData() {
   };
 }
 
+function getAdjustmentHeaders_(sh) {
+  const lastCol = Math.max(sh.getLastColumn(), 10);
+  return sh.getLastRow() >= 1
+    ? sh
+        .getRange(1, 1, 1, lastCol)
+        .getValues()[0]
+        .map((h) => String(h || "").trim())
+    : [
+        "Ky_Thang",
+        "Ngay",
+        "Ma_Hang",
+        "Bo_Phan",
+        "Ma_Chi_Phi_Nguon",
+        "Ma_Chi_Phi_Dich",
+        "SL_Dieu_Chinh",
+        "GT_Dieu_Chinh",
+        "Ly_Do",
+        "Nguoi_Lap",
+      ];
+}
+
+function buildAdjustmentRow_(entry, headers) {
+  const period = String(entry.kyThang || "").trim();
+  const ngay = String(entry.ngay || "").trim();
+  const maHang = String(entry.maHang || "")
+    .trim()
+    .toUpperCase();
+  const boPhan = String(entry.boPhan || "")
+    .trim()
+    .toUpperCase();
+  const cpNguon = String(entry.maChiPhiNguon || "")
+    .trim()
+    .toUpperCase();
+  const cpDich = String(entry.maChiPhiDich || "")
+    .trim()
+    .toUpperCase();
+  const slAbs = Math.abs(Number(entry.slDieuChinh));
+  const gtRaw = entry.gtDieuChinh;
+  const gtVal =
+    gtRaw !== "" &&
+    gtRaw !== null &&
+    gtRaw !== undefined &&
+    isFinite(Number(gtRaw))
+      ? Math.abs(Number(gtRaw))
+      : "";
+  const lyDo = String(entry.lyDo || "").trim();
+  const nguoiLap = String(entry.nguoiLap || "").trim();
+
+  if (!period || !maHang || !cpNguon || !isFinite(slAbs) || slAbs <= 0) {
+    throw new Error(
+      `Thiếu Kỳ tháng, Mặt hàng (${maHang || "?"}), Mã CP Nguồn (${cpNguon || "?"}) hoặc Số lượng > 0.`,
+    );
+  }
+
+  const rowMap = {
+    Ky_Thang: period,
+    Ngay: ngay,
+    Ma_Hang: maHang,
+    Bo_Phan: boPhan,
+    Ma_Chi_Phi_Nguon: cpNguon,
+    Ma_Chi_Phi_Dich: cpDich,
+    SL_Dieu_Chinh: slAbs,
+    GT_Dieu_Chinh: gtVal,
+    Ly_Do: lyDo,
+    Nguoi_Lap: nguoiLap,
+  };
+
+  return headers.map((h) => (rowMap[h] !== undefined ? rowMap[h] : ""));
+}
+
+function submitAdjustmentBatch(batchPayload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const ss = openTargetSpreadsheet_();
+    const sh = ss.getSheetByName(ADJUSTMENT_SHEET_NAME);
+    if (!sh) {
+      throw new Error(
+        `Không tìm thấy sheet "${ADJUSTMENT_SHEET_NAME}" trong file đích.`,
+      );
+    }
+
+    const header = (batchPayload && batchPayload.header) || {};
+    const lines = Array.isArray(batchPayload && batchPayload.lines)
+      ? batchPayload.lines
+      : [];
+
+    if (lines.length === 0) {
+      throw new Error("Phiếu chưa có dòng mặt hàng nào để lưu.");
+    }
+
+    const headers = getAdjustmentHeaders_(sh);
+    const outRows = lines.map((line, idx) => {
+      const merged = {
+        kyThang: line.kyThang !== undefined ? line.kyThang : header.kyThang,
+        ngay: line.ngay !== undefined ? line.ngay : header.ngay,
+        boPhan: line.boPhan !== undefined ? line.boPhan : header.boPhan,
+        lyDo: line.lyDo !== undefined ? line.lyDo : header.lyDo,
+        nguoiLap: line.nguoiLap !== undefined ? line.nguoiLap : header.nguoiLap,
+        maHang: line.maHang,
+        maChiPhiNguon: line.maChiPhiNguon,
+        maChiPhiDich: line.maChiPhiDich,
+        slDieuChinh: line.slDieuChinh,
+        gtDieuChinh: line.gtDieuChinh,
+      };
+      try {
+        return buildAdjustmentRow_(merged, headers);
+      } catch (err) {
+        throw new Error(`Dòng #${idx + 1}: ${err.message}`);
+      }
+    });
+
+    const startRow = sh.getLastRow() + 1;
+    sh.getRange(startRow, 1, outRows.length, outRows[0].length).setValues(
+      outRows,
+    );
+    const endRow = startRow + outRows.length - 1;
+
+    return {
+      ok: true,
+      count: outRows.length,
+      startRow,
+      endRow,
+      message: `Đã lưu ${outRows.length} dòng vào ${ADJUSTMENT_SHEET_NAME} (dòng ${startRow}–${endRow}).`,
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function submitAdjustment(payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
@@ -244,81 +374,17 @@ function submitAdjustment(payload) {
       );
     }
 
-    const period = String(payload.kyThang || "").trim();
-    const ngay = String(payload.ngay || "").trim();
-    const maHang = String(payload.maHang || "")
-      .trim()
-      .toUpperCase();
-    const boPhan = String(payload.boPhan || "")
-      .trim()
-      .toUpperCase();
-    const cpNguon = String(payload.maChiPhiNguon || "")
-      .trim()
-      .toUpperCase();
-    const cpDich = String(payload.maChiPhiDich || "")
-      .trim()
-      .toUpperCase();
-    const slAbs = Math.abs(Number(payload.slDieuChinh));
-    const gtRaw = payload.gtDieuChinh;
-    const gtVal =
-      gtRaw !== "" &&
-      gtRaw !== null &&
-      gtRaw !== undefined &&
-      isFinite(Number(gtRaw))
-        ? Math.abs(Number(gtRaw))
-        : "";
-    const lyDo = String(payload.lyDo || "").trim();
-    const nguoiLap = String(payload.nguoiLap || "").trim();
-
-    if (!period || !maHang || !cpNguon || !isFinite(slAbs) || slAbs <= 0) {
-      throw new Error(
-        "Vui lòng nhập đủ Kỳ tháng, Mặt hàng, Mã CP Nguồn và Số lượng > 0.",
-      );
-    }
-
-    const lastCol = Math.max(sh.getLastColumn(), 10);
-    const headers =
-      sh.getLastRow() >= 1
-        ? sh
-            .getRange(1, 1, 1, lastCol)
-            .getValues()[0]
-            .map((h) => String(h || "").trim())
-        : [
-            "Ky_Thang",
-            "Ngay",
-            "Ma_Hang",
-            "Bo_Phan",
-            "Ma_Chi_Phi_Nguon",
-            "Ma_Chi_Phi_Dich",
-            "SL_Dieu_Chinh",
-            "GT_Dieu_Chinh",
-            "Ly_Do",
-            "Nguoi_Lap",
-          ];
-
-    const rowMap = {
-      Ky_Thang: period,
-      Ngay: ngay,
-      Ma_Hang: maHang,
-      Bo_Phan: boPhan,
-      Ma_Chi_Phi_Nguon: cpNguon,
-      Ma_Chi_Phi_Dich: cpDich,
-      SL_Dieu_Chinh: slAbs,
-      GT_Dieu_Chinh: gtVal,
-      Ly_Do: lyDo,
-      Nguoi_Lap: nguoiLap,
-    };
-
-    const outRow = headers.map((h) =>
-      rowMap[h] !== undefined ? rowMap[h] : "",
-    );
+    const headers = getAdjustmentHeaders_(sh);
+    const outRow = buildAdjustmentRow_(payload || {}, headers);
     const nextRow = sh.getLastRow() + 1;
     sh.getRange(nextRow, 1, 1, outRow.length).setValues([outRow]);
 
     return {
       ok: true,
       row: nextRow,
-      message: `Đã lưu ${maHang} (${slAbs}) vào dòng ${nextRow}.`,
+      message: `Đã lưu ${String(payload.maHang || "")
+        .trim()
+        .toUpperCase()} (${Math.abs(Number(payload.slDieuChinh))}) vào dòng ${nextRow}.`,
     };
   } finally {
     lock.releaseLock();

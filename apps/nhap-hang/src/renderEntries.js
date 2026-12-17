@@ -22,6 +22,7 @@ import {
   getSuggestedReceiveUnitQty,
   getItemCategoryName,
   getItemWarehouseName,
+  getItemOrderedNoteText,
   getCostGroupOptionsForItem,
   resolveItemCostGroup,
   getFilteredItems,
@@ -231,6 +232,7 @@ export function renderEntriesView(
         : "";
 
       const ordered = roundQty(item.orderedBaseQty);
+      const orderedNoteText = !isReceive ? getItemOrderedNoteText(item) : "";
       const received = roundQty(item.receivedBaseQty);
       const remainingToReceive = getRemainingToReceiveBaseQty(item);
       const hideFill = shouldHideFillRemaining(item, draft);
@@ -333,6 +335,11 @@ export function renderEntriesView(
           : "Diễn giải / ghi chú..."
         : "Ghi chú thêm cho món báo...";
 
+      const orderedNoteHtml =
+        !isReceive && orderedNoteText
+          ? `<div class="ordered-note-hint">Đã báo: <span>${escapeHtml(orderedNoteText)}</span></div>`
+          : "";
+
       const noteInputHtml = `
         <div class="item-note-row">
           <input
@@ -380,6 +387,7 @@ export function renderEntriesView(
                       </div>`
                     : ""
                 }
+                ${orderedNoteHtml}
                 ${noteInputHtml}
               </div>
             </div>

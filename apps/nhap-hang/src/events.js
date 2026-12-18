@@ -3,7 +3,6 @@ import {
   getTodayISO,
   addDaysISO,
   roundQty,
-  formatQty,
   getDraftKey,
   getItemUnits,
   getDefaultUnitIndex,
@@ -15,7 +14,11 @@ import {
   setStaffNameValue,
   updateStatusCountersAndFooter,
 } from "./renderHeader.js";
-import { renderEntriesView, syncCardLiveState } from "./renderEntries.js";
+import {
+  renderEntriesView,
+  renderVoucherComposerAndLines,
+  syncCardLiveState,
+} from "./renderEntries.js";
 import { renderSummaryView } from "./renderSummary.js";
 
 export function bindAppEvents(
@@ -40,6 +43,10 @@ export function bindAppEvents(
     ensureFocusedCardVisible,
     focusCardField,
     clearSuggestedPriceIfNeeded,
+    onRegenVoucherCode,
+    onToggleReceiveCards,
+    onCommitComposerItem,
+    onAddQuickExpenseRow,
   },
 ) {
   function focusNextEntryInput(currentInput) {
@@ -54,6 +61,26 @@ export function bindAppEvents(
       inputs[idx + 1].focus();
       ensureFocusedCardVisible?.(inputs[idx + 1]);
     }
+  }
+
+  function focusNextComposerField(currentField) {
+    const order = [
+      el.composerQtyInput,
+      el.composerUnitSelect,
+      el.composerPriceInput,
+      el.composerTotalInput,
+      el.composerNoteInput,
+    ].filter(Boolean);
+    const idx = order.indexOf(currentField);
+    if (idx >= 0 && idx + 1 < order.length) {
+      const next = order[idx + 1];
+      if (!next.disabled) {
+        next.focus();
+        next.select?.();
+        return true;
+      }
+    }
+    return false;
   }
 
   function refreshEntriesAndCounters() {
@@ -100,6 +127,39 @@ export function bindAppEvents(
       return;
     }
 
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      const k = String(e.key || "").toLowerCase();
+      if (
+        (k === "a" || e.key === "Enter") &&
+        state.activeMode === "RECEIVE" &&
+        !pickerOpen &&
+        !isModalOpen?.()
+      ) {
+        e.preventDefault();
+        onCommitComposerItem?.({ reopenItemPicker: false });
+        return;
+      }
+      if (k === "n" && state.activeMode === "RECEIVE" && !isModalOpen?.()) {
+        e.preventDefault();
+        openPickerSheet("composer_item", "", el.composerItemPickerBtn);
+        return;
+      }
+      if (k === "v" && state.activeMode === "RECEIVE" && !isModalOpen?.()) {
+        e.preventDefault();
+        openPickerSheet("header_vendor", "", el.headerVendorPickerBtn);
+        return;
+      }
+      if (k === "c" && state.activeMode === "RECEIVE" && !isModalOpen?.()) {
+        e.preventDefault();
+        openPickerSheet(
+          "composer_cost",
+          state.composer?.itemCode || "",
+          el.composerCostPickerBtn,
+        );
+        return;
+      }
+    }
+
     if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const active = document.activeElement;
       const isTyping =
@@ -113,12 +173,29 @@ export function bindAppEvents(
         !pickerOpen &&
         !isModalOpen?.() &&
         state.activeMode !== "SUMMARY" &&
-        el.searchInput
+        el.searchInput &&
+        !el.bottomSearchBar?.classList.contains("hidden")
       ) {
         e.preventDefault();
         el.searchInput.focus();
         el.searchInput.select();
       }
+    }
+  });
+
+  el.receiveComposerCard?.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target;
+    if (!target || !target.matches?.(".composer-flow-input")) return;
+
+    e.preventDefault();
+    if (target === el.composerNoteInput) {
+      onCommitComposerItem?.({ reopenItemPicker: true });
+      return;
+    }
+
+    if (!focusNextComposerField(target)) {
+      onCommitComposerItem?.({ reopenItemPicker: true });
     }
   });
 
@@ -139,18 +216,21 @@ export function bindAppEvents(
   el.dateSelect?.addEventListener("change", () => {
     if (!el.dateSelect.value) return;
     state.date = el.dateSelect.value;
+    state.voucherCode = "";
     loadData(false);
     scrollToTopSmooth?.();
   });
 
   el.todayBtn?.addEventListener("click", () => {
     state.date = getTodayISO();
+    state.voucherCode = "";
     loadData(false);
     scrollToTopSmooth?.();
   });
 
   el.tomorrowBtn?.addEventListener("click", () => {
     state.date = addDaysISO(getTodayISO(), 1);
+    state.voucherCode = "";
     loadData(false);
     scrollToTopSmooth?.();
   });
@@ -180,6 +260,25 @@ export function bindAppEvents(
     scrollToTopSmooth?.();
   });
 
+  el.voucherCodeInput?.addEventListener("input", () => {
+    state.voucherCode = String(el.voucherCodeInput.value || "")
+      .trim()
+      .toUpperCase();
+    renderVoucherComposerAndLines(el);
+  });
+
+  el.regenVoucherBtn?.addEventListener("click", () => {
+    onRegenVoucherCode?.();
+  });
+
+  el.toggleReceiveCardsBtn?.addEventListener("click", () => {
+    onToggleReceiveCards?.();
+  });
+
+  el.headerVendorPickerBtn?.addEventListener("click", () => {
+    openPickerSheet("header_vendor", "", el.headerVendorPickerBtn);
+  });
+
   el.staffNameInput?.addEventListener("input", () => {
     setStaffNameValue(el, el.staffNameInput.value);
   });
@@ -196,6 +295,123 @@ export function bindAppEvents(
   el.clearReceiveStaffBtn?.addEventListener("click", () => {
     setStaffNameValue(el, "");
     el.staffNameInput?.focus();
+  });
+
+  el.composerItemPickerBtn?.addEventListener("click", () => {
+    openPickerSheet("composer_item", "", el.composerItemPickerBtn);
+  });
+
+  el.composerCostPickerBtn?.addEventListener("click", () => {
+    openPickerSheet(
+      "composer_cost",
+      state.composer.itemCode || "",
+      el.composerCostPickerBtn,
+    );
+  });
+
+  el.composerQtyInput?.addEventListener("input", () => {
+    state.composer.qty = el.composerQtyInput.value;
+    const q = parseFloat(state.composer.qty);
+    const selectedItem = state.composer.itemCode
+      ? state.items.find((i) => i.code === state.composer.itemCode)
+      : null;
+    if (state.composer.isTotalManual) {
+      const mt = parseFloat(state.composer.manualTotal);
+      if (Number.isFinite(q) && q > 0 && Number.isFinite(mt) && mt >= 0) {
+        state.composer.unitPrice = String(roundQty(mt / q));
+      }
+    } else {
+      const p = parseFloat(
+        state.composer.unitPrice !== undefined &&
+          String(state.composer.unitPrice ?? "").trim() !== ""
+          ? state.composer.unitPrice
+          : selectedItem?.lastUnitPrice,
+      );
+      if (Number.isFinite(q) && q > 0 && Number.isFinite(p) && p >= 0) {
+        state.composer.manualTotal = String(roundQty(q * p));
+      } else {
+        state.composer.manualTotal = "";
+      }
+    }
+    renderVoucherComposerAndLines(el);
+  });
+
+  el.composerUnitSelect?.addEventListener("change", () => {
+    state.composer.unitIndex = parseInt(el.composerUnitSelect.value, 10) || 0;
+    renderVoucherComposerAndLines(el);
+  });
+
+  el.composerPriceInput?.addEventListener("input", () => {
+    state.composer.unitPrice = el.composerPriceInput.value;
+    state.composer.isTotalManual = false;
+    const q = parseFloat(state.composer.qty);
+    const p = parseFloat(state.composer.unitPrice);
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(p) && p >= 0) {
+      state.composer.manualTotal = String(roundQty(q * p));
+    } else {
+      state.composer.manualTotal = "";
+    }
+    renderVoucherComposerAndLines(el);
+  });
+
+  el.composerTotalInput?.addEventListener("input", () => {
+    const raw = el.composerTotalInput.value;
+    const mt = parseFloat(raw);
+    const valid = String(raw).trim() !== "" && Number.isFinite(mt) && mt >= 0;
+    state.composer.manualTotal = raw;
+    state.composer.isTotalManual = valid;
+    if (valid) {
+      const q = parseFloat(state.composer.qty);
+      if (Number.isFinite(q) && q > 0) {
+        state.composer.unitPrice = String(roundQty(mt / q));
+      }
+    }
+    renderVoucherComposerAndLines(el);
+  });
+
+  el.composerNoteInput?.addEventListener("input", () => {
+    state.composer.note = el.composerNoteInput.value;
+  });
+
+  el.composerExpenseCheck?.addEventListener("change", () => {
+    state.composer.isExpense = Boolean(el.composerExpenseCheck.checked);
+    renderVoucherComposerAndLines(el);
+  });
+
+  el.commitComposerItemBtn?.addEventListener("click", () => {
+    onCommitComposerItem?.({ reopenItemPicker: false });
+  });
+
+  el.addQuickItemRowBtn?.addEventListener("click", () => {
+    onAddQuickExpenseRow?.();
+  });
+
+  el.voucherLinesContainer?.addEventListener("click", (e) => {
+    const removeBtn = e.target.closest("button[data-remove-line-code]");
+    if (!removeBtn) return;
+    const code = removeBtn.getAttribute("data-remove-line-code");
+    const lineMode = removeBtn.getAttribute("data-remove-line-mode");
+    if (!code) return;
+    const draftKey = getDraftKey(code, state.activeMode);
+    const cur = state.drafts[draftKey];
+    if (!cur) return;
+
+    if (lineMode === "adjust") {
+      const next = { ...cur, autoAdjust: false };
+      if (!hasDraftActivity(next)) delete state.drafts[draftKey];
+      else state.drafts[draftKey] = next;
+    } else {
+      const next = {
+        ...cur,
+        qty: "",
+        manualTotal: "",
+        isTotalManual: false,
+      };
+      if (!hasDraftActivity(next)) delete state.drafts[draftKey];
+      else state.drafts[draftKey] = next;
+    }
+
+    refreshEntriesAndCounters();
   });
 
   if (el.vendorSheetSearchInput) {
@@ -381,7 +597,7 @@ export function bindAppEvents(
 
       state.drafts[key] = {
         ...cur,
-        qty: formatQty(suggestedQty),
+        qty: String(roundQty(suggestedQty)),
         unitIndex: unitIdx,
         unitPrice: nextUnitPrice,
         manualTotal: hasManualTotal
@@ -424,7 +640,7 @@ export function bindAppEvents(
 
     state.drafts[key] = {
       ...cur,
-      qty: formatQty(pendingBase),
+      qty: String(pendingBase),
       unitIndex,
       unitPrice: cur.unitPrice,
       manualTotal: cur.manualTotal ?? "",

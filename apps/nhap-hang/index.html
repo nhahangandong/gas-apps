@@ -68,24 +68,69 @@
           </button>
         </nav>
 
+        <!-- Header phiếu nhận hàng: Mã phiếu MHyyyymmddsequence + Người nhận + NCC mặc định -->
         <div id="receiveSetupBar" class="receive-setup-bar hidden">
-          <div class="input-wrap">
-            <input
-              id="staffNameInput"
-              type="text"
-              class="control-input has-clear"
-              placeholder="Tên người nhận hàng..."
-              autocomplete="name"
-              aria-label="Tên người nhận hàng"
-            />
-            <button
-              id="clearReceiveStaffBtn"
-              type="button"
-              class="clear-search-btn hidden"
-              aria-label="Xóa tên người nhận hàng"
-            >
-              ✕
-            </button>
+          <div class="voucher-header-grid">
+            <div class="voucher-field">
+              <label for="voucherCodeInput" class="voucher-label"
+                >Mã phiếu</label
+              >
+              <div class="voucher-code-row">
+                <input
+                  id="voucherCodeInput"
+                  type="text"
+                  class="control-input voucher-code-input"
+                  placeholder="MH2026121701"
+                  aria-label="Mã phiếu nhận hàng"
+                />
+                <button
+                  id="regenVoucherBtn"
+                  type="button"
+                  class="mini-btn"
+                  title="Cấp lại mã phiếu theo ngày"
+                >
+                  Cấp mã
+                </button>
+              </div>
+            </div>
+
+            <div class="voucher-field">
+              <label for="staffNameInput" class="voucher-label"
+                >Người nhận</label
+              >
+              <div class="input-wrap">
+                <input
+                  id="staffNameInput"
+                  type="text"
+                  class="control-input has-clear"
+                  placeholder="Tên người nhận hàng..."
+                  autocomplete="name"
+                  aria-label="Tên người nhận hàng"
+                />
+                <button
+                  id="clearReceiveStaffBtn"
+                  type="button"
+                  class="clear-search-btn hidden"
+                  aria-label="Xóa tên người nhận hàng"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <div class="voucher-field">
+              <label class="voucher-label">NCC mặc định</label>
+              <button
+                id="headerVendorPickerBtn"
+                type="button"
+                class="control-input voucher-vendor-btn"
+              >
+                <span id="headerVendorPickerLabel"
+                  >Tất cả / Chọn từng dòng</span
+                >
+                <span class="card-vendor-caret">▾</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -138,6 +183,163 @@
 
     <main class="main-area">
       <section id="viewEntries" class="view-section">
+        <!-- Khối Thêm mặt hàng vào phiếu (hiển thị nổi bật khi ở chế độ Nhận Hàng) -->
+        <div id="receiveComposerCard" class="receive-composer-card hidden">
+          <div class="composer-top">
+            <div class="composer-title-group">
+              <span class="composer-badge">Thêm dòng vào phiếu</span>
+              <span
+                id="composerVoucherPreview"
+                class="composer-voucher-tag"
+              ></span>
+              <span class="composer-kbd-tip">
+                <kbd>Alt+N</kbd> Chọn món • <kbd>Enter</kbd> Ô tiếp / Thêm dòng
+                • <kbd>Ctrl+Enter</kbd> Gửi phiếu
+              </span>
+            </div>
+            <div class="composer-top-actions">
+              <button
+                id="toggleReceiveCardsBtn"
+                type="button"
+                class="mini-btn composer-toggle-cards-btn"
+              >
+                Hiện danh sách gợi ý
+              </button>
+              <button
+                id="addQuickItemRowBtn"
+                type="button"
+                class="mini-btn composer-add-btn"
+              >
+                + Thêm dòng trống / Chi phí
+              </button>
+            </div>
+          </div>
+
+          <div class="composer-grid">
+            <div class="composer-field composer-item-field">
+              <label class="voucher-label">Chọn mặt hàng</label>
+              <button
+                id="composerItemPickerBtn"
+                type="button"
+                class="control-input composer-picker-btn"
+              >
+                <span id="composerItemPickerLabel"
+                  >-- Tìm &amp; chọn mặt hàng để thêm --</span
+                >
+                <span class="card-vendor-caret">▾</span>
+              </button>
+            </div>
+
+            <div class="composer-field">
+              <label for="composerQtyInput" class="voucher-label"
+                >Số lượng</label
+              >
+              <input
+                id="composerQtyInput"
+                type="number"
+                step="any"
+                min="0"
+                class="control-input composer-flow-input"
+                placeholder="0"
+              />
+            </div>
+
+            <div class="composer-field">
+              <label for="composerUnitSelect" class="voucher-label">ĐVT</label>
+              <select
+                id="composerUnitSelect"
+                class="control-input composer-flow-input"
+              >
+                <option value="">ĐVT</option>
+              </select>
+            </div>
+
+            <div class="composer-field">
+              <label for="composerPriceInput" class="voucher-label"
+                >Đơn giá</label
+              >
+              <input
+                id="composerPriceInput"
+                type="number"
+                step="any"
+                min="0"
+                class="control-input composer-flow-input"
+                placeholder="0"
+              />
+            </div>
+
+            <div class="composer-field">
+              <label for="composerTotalInput" class="voucher-label"
+                >Thành tiền</label
+              >
+              <input
+                id="composerTotalInput"
+                type="number"
+                step="any"
+                min="0"
+                class="control-input composer-flow-input"
+                placeholder="Tự tính"
+              />
+            </div>
+
+            <div class="composer-field">
+              <label class="voucher-label">Nhóm chi phí</label>
+              <button
+                id="composerCostPickerBtn"
+                type="button"
+                class="control-input composer-picker-btn"
+              >
+                <span id="composerCostPickerLabel">Mặc định</span>
+                <span class="card-vendor-caret">▾</span>
+              </button>
+            </div>
+
+            <div class="composer-field composer-note-field">
+              <label for="composerNoteInput" class="voucher-label"
+                >Ghi chú / Diễn giải</label
+              >
+              <input
+                id="composerNoteInput"
+                type="text"
+                class="control-input composer-flow-input"
+                placeholder="Ghi chú dòng hàng (Enter để thêm nhanh)..."
+              />
+            </div>
+
+            <div class="composer-actions">
+              <label class="expense-check-label">
+                <input id="composerExpenseCheck" type="checkbox" />
+                <span>Chi phí</span>
+              </label>
+              <button
+                id="commitComposerItemBtn"
+                type="button"
+                class="submit-btn composer-commit-btn"
+              >
+                + Thêm vào phiếu
+              </button>
+            </div>
+          </div>
+
+          <!-- Bảng / danh sách các dòng đang có trong phiếu nhận hàng -->
+          <div id="voucherLinesSection" class="voucher-lines-section">
+            <div class="voucher-lines-header">
+              <span class="voucher-lines-title">
+                Danh sách dòng trong phiếu (<strong id="voucherLineCount"
+                  >0</strong
+                >)
+              </span>
+              <span class="voucher-lines-total">
+                Tổng phiếu: <strong id="voucherGrandTotal">0 đ</strong>
+              </span>
+            </div>
+            <div
+              id="voucherLinesContainer"
+              class="voucher-lines-container"
+            ></div>
+          </div>
+        </div>
+
         <div id="listContainer"></div>
       </section>
 
@@ -224,7 +426,7 @@
             Xóa nháp
           </button>
           <span class="desktop-kbd-hint">
-            <kbd>/</kbd> Tìm • <kbd>Enter</kbd> Ô tiếp •
+            <kbd>Alt+N</kbd> Chọn món • <kbd>Enter</kbd> Ô tiếp •
             <kbd>Ctrl+Enter</kbd> Gửi phiếu
           </span>
         </div>

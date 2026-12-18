@@ -53,9 +53,19 @@ export function normalizeDeptKey(rawDept) {
   return s;
 }
 
+export function buildDefaultVoucherCode(dateStr, seq = 1) {
+  const compact = String(dateStr || getTodayISO()).replace(/\D/g, "");
+  const ymd = compact.length >= 8 ? compact.slice(0, 8) : "20260101";
+  const num = Math.max(1, parseInt(seq, 10) || 1);
+  return `MH${ymd}${String(num).padStart(2, "0")}`;
+}
+
 export const state = {
   activeMode: "ORDER",
   date: getTodayISO(),
+  voucherCode: "",
+  suggestedVoucherCode: "",
+  nextSequence: 1,
   items: [],
   vendors: [],
   costGroups: [],
@@ -63,6 +73,7 @@ export const state = {
   statusText: "Đang tải dữ liệu ngày...",
   errorMsg: "",
   staffName: "",
+  defaultVendorKey: "",
   lastVendorKey: "",
   lastCostGroupCode: "",
   pickerKind: "",
@@ -74,6 +85,17 @@ export const state = {
   searchQuery: "",
   statusFilter: "ALL",
   drafts: {},
+  composer: {
+    itemCode: "",
+    qty: "",
+    unitIndex: 0,
+    unitPrice: "",
+    manualTotal: "",
+    isTotalManual: false,
+    costGroupCode: "",
+    note: "",
+    isExpense: false,
+  },
   submitting: false,
 };
 
@@ -122,6 +144,13 @@ export function getFilteredVendors() {
   });
 }
 
+export function getHeaderDefaultVendor() {
+  if (state.defaultVendorKey) {
+    return findVendorByKey(state.defaultVendorKey);
+  }
+  return null;
+}
+
 export function getCardSelectedVendor(item, draft) {
   if (draft && draft.supplierKey) {
     const byKey = findVendorByKey(draft.supplierKey);
@@ -133,6 +162,10 @@ export function getCardSelectedVendor(item, draft) {
       draft.supplierName,
     );
     if (byCode) return byCode;
+  }
+  if (state.activeMode === "RECEIVE" && state.defaultVendorKey) {
+    const byHeaderDefault = findVendorByKey(state.defaultVendorKey);
+    if (byHeaderDefault) return byHeaderDefault;
   }
   if (
     item &&
@@ -627,10 +660,24 @@ export function getEffectiveLineTotal(item, draft) {
   return 0;
 }
 
+export function getActiveVoucherCode() {
+  const current = String(state.voucherCode || "")
+    .trim()
+    .toUpperCase();
+  if (current) return current;
+  const suggested = String(state.suggestedVoucherCode || "")
+    .trim()
+    .toUpperCase();
+  if (suggested) return suggested;
+  return buildDefaultVoucherCode(state.date, state.nextSequence || 1);
+}
+
 export function getPendingEntries() {
   if (state.activeMode === "SUMMARY") return [];
   const entries = [];
   const modeLower = state.activeMode.toLowerCase();
+  const activeVoucher =
+    state.activeMode === "RECEIVE" ? getActiveVoucherCode() : "";
 
   for (const item of state.items) {
     const draft = state.drafts[getDraftKey(item.code, state.activeMode)];
@@ -713,6 +760,8 @@ export function getPendingEntries() {
         loaiGiaoDich,
         mode: modeLower,
         orderDate: state.date,
+        maPhieu: activeVoucher,
+        voucherCode: activeVoucher,
       });
     }
 
@@ -751,6 +800,8 @@ export function getPendingEntries() {
           loaiGiaoDich,
           mode: "adjust",
           orderDate: state.date,
+          maPhieu: activeVoucher,
+          voucherCode: activeVoucher,
         });
       }
     }

@@ -11,8 +11,12 @@ import { buildDraftPreviewModalData } from "@gas-apps/shared-core/drafts";
 import { createModalController } from "@gas-apps/ui-kit";
 import {
   state,
+  roundQty,
+  getItemUnits,
   getDefaultUnitIndex,
   buildVendorShortTitle,
+  buildDefaultVoucherCode,
+  getActiveVoucherCode,
   getFilteredVendors,
   getCardSelectedVendor,
   getDraftKey,
@@ -44,6 +48,10 @@ const el = {
   tomorrowBtn: document.getElementById("tomorrowBtn"),
   refreshBtn: document.getElementById("refreshBtn"),
   receiveSetupBar: document.getElementById("receiveSetupBar"),
+  voucherCodeInput: document.getElementById("voucherCodeInput"),
+  regenVoucherBtn: document.getElementById("regenVoucherBtn"),
+  headerVendorPickerBtn: document.getElementById("headerVendorPickerBtn"),
+  headerVendorPickerLabel: document.getElementById("headerVendorPickerLabel"),
   orderStaffBar: document.getElementById("orderStaffBar"),
   orderStaffInput: document.getElementById("orderStaffInput"),
   clearOrderStaffBtn: document.getElementById("clearOrderStaffBtn"),
@@ -56,6 +64,25 @@ const el = {
   viewEntries: document.getElementById("viewEntries"),
   viewSummary: document.getElementById("viewSummary"),
   staffNameInput: document.getElementById("staffNameInput"),
+  receiveComposerCard: document.getElementById("receiveComposerCard"),
+  composerVoucherPreview: document.getElementById("composerVoucherPreview"),
+  toggleReceiveCardsBtn: document.getElementById("toggleReceiveCardsBtn"),
+  addQuickItemRowBtn: document.getElementById("addQuickItemRowBtn"),
+  composerItemPickerBtn: document.getElementById("composerItemPickerBtn"),
+  composerItemPickerLabel: document.getElementById("composerItemPickerLabel"),
+  composerQtyInput: document.getElementById("composerQtyInput"),
+  composerUnitSelect: document.getElementById("composerUnitSelect"),
+  composerPriceInput: document.getElementById("composerPriceInput"),
+  composerTotalInput: document.getElementById("composerTotalInput"),
+  composerCostPickerBtn: document.getElementById("composerCostPickerBtn"),
+  composerCostPickerLabel: document.getElementById("composerCostPickerLabel"),
+  composerNoteInput: document.getElementById("composerNoteInput"),
+  composerExpenseCheck: document.getElementById("composerExpenseCheck"),
+  commitComposerItemBtn: document.getElementById("commitComposerItemBtn"),
+  voucherLinesSection: document.getElementById("voucherLinesSection"),
+  voucherLineCount: document.getElementById("voucherLineCount"),
+  voucherGrandTotal: document.getElementById("voucherGrandTotal"),
+  voucherLinesContainer: document.getElementById("voucherLinesContainer"),
   vendorBackdrop: document.getElementById("vendorBackdrop"),
   vendorPickerPanel: document.getElementById("vendorPickerPanel"),
   vendorPickerTitle: document.getElementById("vendorPickerTitle"),
@@ -89,6 +116,10 @@ let isSubmittingLock = false;
 let pickerOpen = false;
 let lastPickerTriggerEl = null;
 let rafViewportId = null;
+
+if (typeof state.showReceiveCardsOnDesktop !== "boolean") {
+  state.showReceiveCardsOnDesktop = false;
+}
 
 function scrollToTopSmooth() {
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -140,6 +171,131 @@ function updatePickerKeyboardHighlight(nextIdx) {
 function renderPickerList() {
   if (!el.vendorPickerList) return;
   const kw = foldVietnamese(state.sheetSearchKeyword);
+
+  if (state.pickerKind === "composer_item") {
+    const filteredItems = kw
+      ? state.items.filter((i) =>
+          foldVietnamese(
+            `${i.code} ${i.name} ${i.itemGroup || i.category || ""}`,
+          ).includes(kw),
+        )
+      : state.items;
+    const activeCode = String(state.composer?.itemCode || "").trim();
+
+    if (el.vendorPickerTitle) {
+      el.vendorPickerTitle.textContent = "Chọn mặt hàng thêm vào phiếu";
+    }
+    if (el.vendorSheetSearchInput) {
+      el.vendorSheetSearchInput.placeholder =
+        "Tìm mã hoặc tên mặt hàng... (Enter để chọn)";
+    }
+
+    if (filteredItems.length === 0) {
+      el.vendorPickerList.innerHTML = `<div class="vendor-empty-box">Không tìm thấy mặt hàng phù hợp.</div>`;
+      state.pickerHighlightIndex = -1;
+      return;
+    }
+
+    const rowsHtml = filteredItems
+      .map((it) => {
+        const isSelected = activeCode && activeCode === it.code;
+        const subParts = [it.code];
+        if (it.itemGroup || it.category)
+          subParts.push(it.itemGroup || it.category);
+        if (it.baseUnit) subParts.push(`ĐVT: ${it.baseUnit}`);
+        return `
+          <button
+            type="button"
+            class="vendor-option-card${isSelected ? " is-selected" : ""}"
+            data-pick-value="${escapeHtml(it.code)}"
+          >
+            <div class="vendor-option-main">
+              <div class="vendor-option-title">${escapeHtml(it.name)}</div>
+              <div class="vendor-option-sub">${escapeHtml(subParts.join(" • "))}</div>
+            </div>
+            <div class="vendor-option-check">${isSelected ? "✓" : ""}</div>
+          </button>
+        `;
+      })
+      .join("");
+
+    el.vendorPickerList.innerHTML = rowsHtml;
+    const selIdx = Array.from(
+      el.vendorPickerList.querySelectorAll("button[data-pick-value]"),
+    ).findIndex((b) => b.classList.contains("is-selected"));
+    updatePickerKeyboardHighlight(selIdx >= 0 ? selIdx : 0);
+    return;
+  }
+
+  if (state.pickerKind === "composer_cost") {
+    const code = state.pickerTargetItemCode;
+    const item = code ? state.items.find((i) => i.code === code) : null;
+    const currentCode = String(state.composer?.costGroupCode || "")
+      .trim()
+      .toUpperCase();
+
+    if (el.vendorPickerTitle) {
+      el.vendorPickerTitle.textContent = item
+        ? `Nhóm chi phí: ${item.name}`
+        : "Chọn nhóm chi phí";
+    }
+    if (el.vendorSheetSearchInput) {
+      el.vendorSheetSearchInput.placeholder =
+        "Lọc nhanh mã hoặc tên nhóm chi phí...";
+    }
+
+    const options = getCostGroupOptionsForItem(item);
+    const filteredOptions = kw
+      ? options.filter((o) =>
+          foldVietnamese(`${o.code} ${o.name} ${o.deptLabel || ""}`).includes(
+            kw,
+          ),
+        )
+      : options;
+
+    const clearRowHtml = !kw
+      ? `<button
+          type="button"
+          class="vendor-option-card${!currentCode ? " is-selected" : ""}"
+          data-pick-value=""
+        >
+          <div class="vendor-option-main">
+            <div class="vendor-option-title">Mặc định theo mặt hàng / nhóm</div>
+            <div class="vendor-option-sub">Tự áp dụng nhóm chi phí mặc định</div>
+          </div>
+          <div class="vendor-option-check">${!currentCode ? "✓" : ""}</div>
+        </button>`
+      : "";
+
+    const rowsHtml = filteredOptions
+      .map((opt) => {
+        const isSelected = opt.code === currentCode;
+        const subText = [opt.code, opt.deptLabel, opt.sourceTag]
+          .filter(Boolean)
+          .join(" • ");
+        return `
+          <button
+            type="button"
+            class="vendor-option-card${isSelected ? " is-selected" : ""}"
+            data-pick-value="${escapeHtml(opt.code)}"
+          >
+            <div class="vendor-option-main">
+              <div class="vendor-option-title">${escapeHtml(opt.name)}</div>
+              <div class="vendor-option-sub">${escapeHtml(subText)}</div>
+            </div>
+            <div class="vendor-option-check">${isSelected ? "✓" : ""}</div>
+          </button>
+        `;
+      })
+      .join("");
+
+    el.vendorPickerList.innerHTML = clearRowHtml + rowsHtml;
+    const selIdx = Array.from(
+      el.vendorPickerList.querySelectorAll("button[data-pick-value]"),
+    ).findIndex((b) => b.classList.contains("is-selected"));
+    updatePickerKeyboardHighlight(selIdx >= 0 ? selIdx : 0);
+    return;
+  }
 
   if (state.pickerKind === "item_group") {
     const allGroups = getAvailableItemGroups();
@@ -295,15 +451,24 @@ function renderPickerList() {
   }
 
   const list = getFilteredVendors();
+  const isHeaderVendor = state.pickerKind === "header_vendor";
   const code = state.pickerTargetItemCode;
   const draft = code ? state.drafts[getDraftKey(code, "RECEIVE")] : null;
   const item = code ? state.items.find((i) => i.code === code) : null;
-  const currentVendor = code ? getCardSelectedVendor(item, draft) : null;
+  const currentVendor = isHeaderVendor
+    ? state.defaultVendorKey
+      ? state.vendors.find((v) => v._key === state.defaultVendorKey) || null
+      : null
+    : code
+      ? getCardSelectedVendor(item, draft)
+      : null;
 
   if (el.vendorPickerTitle) {
-    el.vendorPickerTitle.textContent = item
-      ? `NCC: ${item.name}`
-      : "Chọn nhà cung cấp cho món";
+    el.vendorPickerTitle.textContent = isHeaderVendor
+      ? "Chọn nhà cung cấp mặc định cho phiếu"
+      : item
+        ? `NCC: ${item.name}`
+        : "Chọn nhà cung cấp cho món";
   }
   if (el.vendorSheetSearchInput) {
     el.vendorSheetSearchInput.placeholder =
@@ -317,8 +482,16 @@ function renderPickerList() {
         data-pick-value=""
       >
         <div class="vendor-option-main">
-          <div class="vendor-option-title">Chưa chọn nhà cung cấp</div>
-          <div class="vendor-option-sub">Bỏ chọn NCC cho dòng này</div>
+          <div class="vendor-option-title">${
+            isHeaderVendor
+              ? "Tất cả / Chọn từng dòng"
+              : "Chưa chọn nhà cung cấp"
+          }</div>
+          <div class="vendor-option-sub">${
+            isHeaderVendor
+              ? "Không ép NCC mặc định toàn phiếu"
+              : "Bỏ chọn NCC cho dòng này"
+          }</div>
         </div>
         <div class="vendor-option-check">${!currentVendor ? "✓" : ""}</div>
       </button>`
@@ -425,6 +598,62 @@ function applyPickedValue(rawValue) {
   const kind = state.pickerKind;
   const code = state.pickerTargetItemCode;
 
+  if (kind === "composer_item") {
+    const pickedCode = String(rawValue ?? "").trim();
+    const foundItem = pickedCode
+      ? state.items.find((i) => i.code === pickedCode) || null
+      : null;
+    state.composer.itemCode = foundItem ? foundItem.code : "";
+    state.composer.unitIndex = foundItem
+      ? getDefaultUnitIndex(foundItem, "RECEIVE")
+      : 0;
+    state.composer.costGroupCode = "";
+    state.composer.unitPrice =
+      foundItem && roundQty(foundItem.lastUnitPrice) > 0
+        ? String(roundQty(foundItem.lastUnitPrice))
+        : "";
+    state.composer.isTotalManual = false;
+    state.composer.manualTotal = "";
+    closePickerSheet(false);
+    renderEntriesView(el, {
+      onRetry: loadData,
+      onScheduleViewport: scheduleViewportSync,
+    });
+    el.composerQtyInput?.focus();
+    el.composerQtyInput?.select?.();
+    return;
+  }
+
+  if (kind === "composer_cost") {
+    const chosenCost = String(rawValue || "")
+      .trim()
+      .toUpperCase();
+    state.composer.costGroupCode = chosenCost;
+    if (chosenCost) {
+      state.lastCostGroupCode = chosenCost;
+    }
+    closePickerSheet(false);
+    renderEntriesView(el, {
+      onRetry: loadData,
+      onScheduleViewport: scheduleViewportSync,
+    });
+    el.composerNoteInput?.focus();
+    return;
+  }
+
+  if (kind === "header_vendor") {
+    const found = rawValue
+      ? state.vendors.find((v) => v._key === rawValue) || null
+      : null;
+    state.defaultVendorKey = found ? found._key : "";
+    if (found) {
+      state.lastVendorKey = found._key;
+    }
+    closePickerSheet(true);
+    render();
+    return;
+  }
+
   if (kind === "item_group") {
     const picked = String(rawValue ?? "").trim();
     state.itemGroupFilter =
@@ -513,6 +742,150 @@ function applyPickedValue(rawValue) {
   closePickerSheet(true);
 }
 
+function regenVoucherCode() {
+  const nextSeq = Math.max(1, parseInt(state.nextSequence, 10) || 1);
+  const generated = buildDefaultVoucherCode(state.date, nextSeq);
+  state.voucherCode = generated;
+  state.suggestedVoucherCode = generated;
+  if (el.voucherCodeInput) {
+    el.voucherCodeInput.value = generated;
+  }
+  renderEntriesView(el, {
+    onRetry: loadData,
+    onScheduleViewport: scheduleViewportSync,
+  });
+}
+
+function toggleReceiveCards() {
+  state.showReceiveCardsOnDesktop = !Boolean(state.showReceiveCardsOnDesktop);
+  updateStatusCountersAndFooter(el, {
+    isSubmittingLock,
+    onSyncViewport: syncBottomSearchOffset,
+  });
+  renderEntriesView(el, {
+    onRetry: loadData,
+    onScheduleViewport: scheduleViewportSync,
+  });
+}
+
+function commitComposerItem({ reopenItemPicker = false } = {}) {
+  const comp = state.composer || {};
+  const code = String(comp.itemCode || "").trim();
+  if (!code) {
+    openPickerSheet("composer_item", "", el.composerItemPickerBtn);
+    return false;
+  }
+  const item = state.items.find((i) => i.code === code);
+  if (!item) return false;
+
+  const q = parseFloat(comp.qty);
+  const hasQty = Number.isFinite(q) && q > 0;
+  const mt = parseFloat(comp.manualTotal);
+  const hasManualTotal =
+    Boolean(comp.isTotalManual) &&
+    String(comp.manualTotal ?? "").trim() !== "" &&
+    Number.isFinite(mt) &&
+    mt >= 0;
+
+  if (!hasQty && !hasManualTotal && !String(comp.note || "").trim()) {
+    showModal(
+      "Thiếu số lượng",
+      "Vui lòng nhập Số lượng (hoặc Thành tiền / Ghi chú) trước khi thêm vào phiếu.",
+    );
+    el.composerQtyInput?.focus();
+    return false;
+  }
+
+  const draftKey = getDraftKey(code, "RECEIVE");
+  const cur = state.drafts[draftKey] || {};
+  const headerVendor = state.defaultVendorKey
+    ? state.vendors.find((v) => v._key === state.defaultVendorKey) || null
+    : null;
+
+  state.drafts[draftKey] = {
+    ...cur,
+    qty: hasQty ? String(roundQty(q)) : (cur.qty ?? ""),
+    unitIndex: Number.isInteger(comp.unitIndex)
+      ? comp.unitIndex
+      : getDefaultUnitIndex(item, "RECEIVE"),
+    unitPrice:
+      String(comp.unitPrice ?? "").trim() !== ""
+        ? String(comp.unitPrice ?? "").trim()
+        : cur.unitPrice,
+    manualTotal: hasManualTotal
+      ? String(roundQty(mt))
+      : (cur.manualTotal ?? ""),
+    isTotalManual: hasManualTotal,
+    costGroupCode: comp.costGroupCode || cur.costGroupCode || "",
+    note: String(comp.note || "").trim() || cur.note || "",
+    isExpense: Boolean(comp.isExpense),
+    supplierKey: cur.supplierKey || (headerVendor ? headerVendor._key : ""),
+    supplierCode: cur.supplierCode || (headerVendor ? headerVendor.code : ""),
+    supplierName: cur.supplierName || (headerVendor ? headerVendor.name : ""),
+    autoAdjust: Boolean(cur.autoAdjust),
+  };
+
+  state.composer = {
+    itemCode: "",
+    qty: "",
+    unitIndex: 0,
+    unitPrice: "",
+    manualTotal: "",
+    isTotalManual: false,
+    costGroupCode: "",
+    note: "",
+    isExpense: false,
+  };
+
+  render();
+  updateStatusCountersAndFooter(el, {
+    isSubmittingLock,
+    onSyncViewport: syncBottomSearchOffset,
+  });
+
+  if (reopenItemPicker) {
+    openPickerSheet("composer_item", "", el.composerItemPickerBtn);
+  } else {
+    el.composerItemPickerBtn?.focus();
+  }
+  return true;
+}
+
+function addQuickExpenseRow() {
+  const targetItem =
+    state.items.find((i) => i.code === state.composer?.itemCode) ||
+    state.items[0];
+  if (!targetItem) return;
+
+  const draftKey = getDraftKey(targetItem.code, "RECEIVE");
+  const cur = state.drafts[draftKey] || {};
+  const headerVendor = state.defaultVendorKey
+    ? state.vendors.find((v) => v._key === state.defaultVendorKey) || null
+    : null;
+
+  state.drafts[draftKey] = {
+    ...cur,
+    qty: cur.qty || "1",
+    unitIndex: Number.isInteger(cur.unitIndex)
+      ? cur.unitIndex
+      : getDefaultUnitIndex(targetItem, "RECEIVE"),
+    isExpense: true,
+    note: cur.note || `${targetItem.name} (${targetItem.baseUnit || "Lần"})`,
+    supplierKey: cur.supplierKey || (headerVendor ? headerVendor._key : ""),
+    supplierCode: cur.supplierCode || (headerVendor ? headerVendor.code : ""),
+    supplierName: cur.supplierName || (headerVendor ? headerVendor.name : ""),
+    autoAdjust: Boolean(cur.autoAdjust),
+  };
+
+  state.showReceiveCardsOnDesktop = true;
+  render();
+  updateStatusCountersAndFooter(el, {
+    isSubmittingLock,
+    onSyncViewport: syncBottomSearchOffset,
+  });
+  focusCardField(targetItem.code, "total");
+}
+
 function openDraftsPreviewModal() {
   const pending = getPendingEntries();
   const modeLabel = state.activeMode === "RECEIVE" ? "Nhận Hàng" : "Báo Hàng";
@@ -521,13 +894,25 @@ function openDraftsPreviewModal() {
     date: state.date,
     modeLabel,
   });
-  showModal(preview.title, preview.body, preview.detail);
+  const detailPrefix =
+    state.activeMode === "RECEIVE"
+      ? `Mã phiếu: ${getActiveVoucherCode()}\n`
+      : "";
+  showModal(
+    preview.title,
+    preview.body,
+    `${detailPrefix}${preview.detail || ""}`,
+  );
 }
 
 function syncBottomSearchOffset() {
   if (!el.bottomSearchBar) return;
   const isSummary = state.activeMode === "SUMMARY";
-  el.bottomSearchBar.classList.remove("hidden");
+  const isDesktop = window.innerWidth >= 900;
+  const hideBottomSearch =
+    isSummary || (isDesktop && state.activeMode === "RECEIVE");
+
+  el.bottomSearchBar.classList.toggle("hidden", hideBottomSearch);
 
   const keyboardShift = calcKeyboardOffset({
     visualViewport: window.visualViewport,
@@ -541,9 +926,9 @@ function syncBottomSearchOffset() {
     !isSummary && el.appFooter && !el.appFooter.classList.contains("hidden")
       ? Math.round(el.appFooter.getBoundingClientRect().height)
       : 0;
-  const searchBarHeight = Math.round(
-    el.bottomSearchBar.getBoundingClientRect().height,
-  );
+  const searchBarHeight = hideBottomSearch
+    ? 0
+    : Math.round(el.bottomSearchBar.getBoundingClientRect().height);
 
   document.documentElement.style.setProperty("--footer-h", `${footerHeight}px`);
   document.documentElement.style.setProperty(
@@ -651,6 +1036,13 @@ async function loadData(forceRefresh = false) {
       state.costGroups = [];
     } else {
       state.date = res.date;
+      state.nextSequence = res.nextSequence || 1;
+      state.suggestedVoucherCode =
+        res.suggestedVoucherCode ||
+        buildDefaultVoucherCode(state.date, state.nextSequence);
+      if (!state.voucherCode) {
+        state.voucherCode = state.suggestedVoucherCode;
+      }
       state.items = res.items;
       state.vendors = res.vendors;
       state.costGroups = res.costGroups;
@@ -659,6 +1051,12 @@ async function loadData(forceRefresh = false) {
         !state.vendors.some((v) => v._key === state.lastVendorKey)
       ) {
         state.lastVendorKey = "";
+      }
+      if (
+        state.defaultVendorKey &&
+        !state.vendors.some((v) => v._key === state.defaultVendorKey)
+      ) {
+        state.defaultVendorKey = "";
       }
     }
   } catch (err) {
@@ -694,6 +1092,14 @@ async function handleSubmit() {
   if (pending.length === 0) return;
 
   if (state.activeMode === "RECEIVE") {
+    const cleanVoucher = String(
+      (el.voucherCodeInput && el.voucherCodeInput.value) ||
+        getActiveVoucherCode(),
+    )
+      .trim()
+      .toUpperCase();
+    state.voucherCode = cleanVoucher;
+
     const missingExpenseNoteEntry = pending.find(
       (e) => e.isExpense && !String(e.note || "").trim(),
     );
@@ -705,19 +1111,19 @@ async function handleSubmit() {
       );
       return;
     }
-  }
 
-  if (state.activeMode === "RECEIVE" && state.vendors.length > 0) {
-    const missingVendorEntry = pending.find(
-      (e) => !e.supplierName && !e.supplierCode,
-    );
-    if (missingVendorEntry) {
-      openPickerSheet("vendor", missingVendorEntry.code);
-      showModal(
-        "Thiếu nhà cung cấp",
-        `Vui lòng chọn Nhà cung cấp cho món "${missingVendorEntry.name}" (${missingVendorEntry.code}).`,
+    if (state.vendors.length > 0) {
+      const missingVendorEntry = pending.find(
+        (e) => !e.supplierName && !e.supplierCode,
       );
-      return;
+      if (missingVendorEntry) {
+        openPickerSheet("vendor", missingVendorEntry.code);
+        showModal(
+          "Thiếu nhà cung cấp",
+          `Vui lòng chọn Nhà cung cấp cho món "${missingVendorEntry.name}" (${missingVendorEntry.code}).`,
+        );
+        return;
+      }
     }
   }
 
@@ -735,12 +1141,23 @@ async function handleSubmit() {
     onSyncViewport: syncBottomSearchOffset,
   });
 
-  const { payload, distinctSuppliers } = buildOrderReceiveBatchPayload({
+  const activeVoucher =
+    state.activeMode === "RECEIVE" ? getActiveVoucherCode() : "";
+  const builtBatch = buildOrderReceiveBatchPayload({
     date: state.date,
     mode: state.activeMode,
     staffName: cleanStaff,
     pendingEntries: pending,
   });
+  const payload =
+    state.activeMode === "RECEIVE"
+      ? {
+          ...builtBatch.payload,
+          maPhieu: activeVoucher,
+          voucherCode: activeVoucher,
+        }
+      : builtBatch.payload;
+  const distinctSuppliers = builtBatch.distinctSuppliers;
 
   try {
     const res = await submitOrderReceiveBatch(payload);
@@ -766,16 +1183,23 @@ async function handleSubmit() {
         state.activeMode === "RECEIVE" && distinctSuppliers.length > 0
           ? `\nNhà cung cấp: ${distinctSuppliers.join(", ")}`
           : "";
+      const voucherSummary =
+        state.activeMode === "RECEIVE"
+          ? `\nMã phiếu: ${res.maPhieu || res.voucherCode || activeVoucher}`
+          : "";
 
       showModal(
         "Lưu phiếu thành công",
-        `Đã ghi ${res.savedCount || pending.length} dòng ngày ${state.date}.${vendorSummary}`,
+        `Đã ghi ${res.savedCount || pending.length} dòng ngày ${state.date}.${voucherSummary}${vendorSummary}`,
         `Người thực hiện: ${cleanStaff}\n${preview}${extra}`,
       );
 
       state.items.forEach((i) => {
         delete state.drafts[getDraftKey(i.code, state.activeMode)];
       });
+      if (state.activeMode === "RECEIVE") {
+        state.voucherCode = "";
+      }
       await loadData(true);
     } else {
       showModal(
@@ -825,6 +1249,10 @@ bindAppEvents(el, {
   ensureFocusedCardVisible,
   focusCardField,
   clearSuggestedPriceIfNeeded,
+  onRegenVoucherCode: regenVoucherCode,
+  onToggleReceiveCards: toggleReceiveCards,
+  onCommitComposerItem: commitComposerItem,
+  onAddQuickExpenseRow: addQuickExpenseRow,
 });
 
 render();

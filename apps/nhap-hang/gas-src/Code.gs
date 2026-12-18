@@ -30,6 +30,13 @@ function round4(num) {
   return isFinite(n) ? Math.round(n * 10000) / 10000 : 0;
 }
 
+function normalizeHeaderKey_(rawKey) {
+  return String(rawKey ?? "")
+    .replace(/\uFEFF/g, "")
+    .trim()
+    .toLowerCase();
+}
+
 function normalizeDateISO(rawDate) {
   if (!rawDate) return "";
   if (rawDate instanceof Date) {
@@ -69,6 +76,71 @@ function getPeriodYMFromDateISO(dateStr) {
   return m
     ? m[1]
     : Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM");
+}
+
+function formatVoucherDateCompact_(dateStr) {
+  const digits = String(dateStr || "").replace(/\D/g, "");
+  if (digits.length >= 8) return digits.slice(0, 8);
+  return Utilities.formatDate(
+    new Date(),
+    Session.getScriptTimeZone(),
+    "yyyyMMdd",
+  );
+}
+
+function buildVoucherCode_(dateStr, sequence) {
+  const ymd = formatVoucherDateCompact_(dateStr);
+  const seqNum = Math.max(1, parseInt(sequence, 10) || 1);
+  const seqStr = String(seqNum).padStart(2, "0");
+  return `MH${ymd}${seqStr}`;
+}
+
+function getNextVoucherSequenceForDate_(txSheet, txMap, dateStr) {
+  const ymd = formatVoucherDateCompact_(dateStr);
+  const prefix = `MH${ymd}`;
+  let maxSeq = 0;
+
+  if (txSheet && txSheet.getLastRow() > 1) {
+    const numRows = txSheet.getLastRow() - 1;
+    const numCols = txSheet.getLastColumn();
+    const rows = txSheet.getRange(2, 1, numRows, numCols).getValues();
+    const voucherCol =
+      typeof txMap["Ma_Phieu"] === "number"
+        ? txMap["Ma_Phieu"]
+        : typeof txMap["So_Phieu"] === "number"
+          ? txMap["So_Phieu"]
+          : -1;
+    const dateCol = typeof txMap["Ngay"] === "number" ? txMap["Ngay"] : -1;
+    const noteCol =
+      typeof txMap["Ghi_Chu"] === "number" ? txMap["Ghi_Chu"] : -1;
+
+    for (const r of rows) {
+      const rowDate = dateCol >= 0 ? normalizeDateISO(r[dateCol]) : "";
+      const rawVoucher =
+        voucherCol >= 0 ? String(r[voucherCol] ?? "").trim() : "";
+      const rawNote = noteCol >= 0 ? String(r[noteCol] ?? "").trim() : "";
+
+      const candidates = [rawVoucher];
+      const matchInNote = rawNote.match(new RegExp(`(${prefix}\\d+)`, "i"));
+      if (matchInNote) candidates.push(matchInNote[1].toUpperCase());
+
+      for (const cand of candidates) {
+        if (!cand) continue;
+        const upper = cand.toUpperCase();
+        if (upper.startsWith(prefix)) {
+          const tail = upper.slice(prefix.length).replace(/\D/g, "");
+          const n = parseInt(tail, 10);
+          if (!isNaN(n) && n > maxSeq) maxSeq = n;
+        }
+      }
+
+      if (!rawVoucher && rowDate === dateStr) {
+        maxSeq = Math.max(maxSeq, 1);
+      }
+    }
+  }
+
+  return maxSeq + 1;
 }
 
 function normalizeDeptCode(rawDept) {
@@ -146,7 +218,9 @@ function getHeaderMap(sheet) {
   const map = {};
   headers.forEach((h, idx) => {
     const key = String(h || "").trim();
-    if (key) map[key] = idx;
+    const normKey = normalizeHeaderKey_(h);
+    if (key && typeof map[key] !== "number") map[key] = idx;
+    if (normKey && typeof map[normKey] !== "number") map[normKey] = idx;
   });
   return map;
 }
@@ -155,6 +229,8 @@ function getFirstColIdx_(mapObj, candidates) {
   if (!mapObj || !Array.isArray(candidates)) return undefined;
   for (const colName of candidates) {
     if (typeof mapObj[colName] === "number") return mapObj[colName];
+    const norm = normalizeHeaderKey_(colName);
+    if (norm && typeof mapObj[norm] === "number") return mapObj[norm];
   }
   return undefined;
 }
@@ -225,6 +301,12 @@ function getDailyOrderReceiveData(targetDate) {
   if (!itemSheet) {
     return { ok: false, error: "Không tìm thấy sheet DM_HANG_HOA." };
   }
+
+  const txMap = txSheet ? getHeaderMap(txSheet) : {};
+  const nextSequence = txSheet
+    ? getNextVoucherSequenceForDate_(txSheet, txMap, dateStr)
+    : 1;
+  const suggestedVoucherCode = buildVoucherCode_(dateStr, nextSequence);
 
   const departments = [];
   const deptLabelByCode = {};
@@ -476,7 +558,6 @@ function getDailyOrderReceiveData(targetDate) {
   const activeMonthsByCode = {};
 
   if (txSheet && txSheet.getLastRow() > 1) {
-    const txMap = getHeaderMap(txSheet);
     const hasOrderRefCol = typeof txMap["Ngay_Bao"] === "number";
     const hasPriceCol = typeof txMap["Don_Gia"] === "number";
     const hasTotalCol = typeof txMap["Thanh_Tien"] === "number";
@@ -794,6 +875,8 @@ function getDailyOrderReceiveData(targetDate) {
     ok: true,
     date: dateStr,
     activeMonth,
+    nextSequence,
+    suggestedVoucherCode,
     departments,
     costGroups,
     items: cleanItems,
@@ -878,10 +961,34 @@ function submitOrderReceiveBatch(payload) {
     const txMap = getHeaderMap(txSheet);
     const totalCols = Math.max(txSheet.getLastColumn(), 16);
     const txDeptCol = getFirstColIdx_(txMap, ["Kho_Hang", "Bo_Phan"]);
+    const voucherColIdx =
+      typeof txMap["Ma_Phieu"] === "number"
+        ? txMap["Ma_Phieu"]
+        : typeof txMap["So_Phieu"] === "number"
+          ? txMap["So_Phieu"]
+          : -1;
+
+    const requestedVoucher = String(
+      payload.maPhieu || payload.voucherCode || "",
+    )
+      .trim()
+      .toUpperCase();
+    const ymdPrefix = `MH${formatVoucherDateCompact_(dateStr)}`;
+    let voucherCode = requestedVoucher;
+    if (!voucherCode || !voucherCode.startsWith(ymdPrefix)) {
+      const nextSeq = getNextVoucherSequenceForDate_(txSheet, txMap, dateStr);
+      voucherCode = buildVoucherCode_(dateStr, nextSeq);
+    }
+
+    const timestampColIdx =
+      typeof txMap["Timestamp"] === "number"
+        ? txMap["Timestamp"]
+        : typeof txMap["timestamp"] === "number"
+          ? txMap["timestamp"]
+          : 0;
 
     const colIdx = {
-      Timestamp:
-        typeof txMap["Timestamp"] === "number" ? txMap["Timestamp"] : 0,
+      Timestamp: timestampColIdx,
       Ngay: typeof txMap["Ngay"] === "number" ? txMap["Ngay"] : 1,
       Loai_Giao_Dich:
         typeof txMap["Loai_Giao_Dich"] === "number"
@@ -1037,9 +1144,23 @@ function submitOrderReceiveBatch(payload) {
         .trim()
         .toUpperCase();
 
+      const entryVoucherCode =
+        String(entry.maPhieu || entry.voucherCode || "")
+          .trim()
+          .toUpperCase() || voucherCode;
+
       const row = new Array(totalCols).fill("");
-      row[colIdx.Timestamp] = now;
+      const stampValue = new Date(now.getTime());
+      if (colIdx.Timestamp >= 0) {
+        row[colIdx.Timestamp] = stampValue;
+      }
+      if (!row[0] && colIdx.Timestamp !== 0) {
+        row[0] = stampValue;
+      }
       row[colIdx.Ngay] = dateStr;
+      if (voucherColIdx >= 0) {
+        row[voucherColIdx] = entryVoucherCode;
+      }
       row[colIdx.Loai_Giao_Dich] = loaiLabel;
       row[colIdx.Ma_Hang] = code;
       row[colIdx.Ten_Hang] = resolvedDisplay.name;
@@ -1099,9 +1220,21 @@ function submitOrderReceiveBatch(payload) {
       .getRange(startRow, 1, rowsToAppend.length, totalCols)
       .setValues(rowsToAppend);
 
+    if (colIdx.Timestamp >= 0) {
+      const tsRange = txSheet.getRange(
+        startRow,
+        colIdx.Timestamp + 1,
+        rowsToAppend.length,
+        1,
+      );
+      // tsRange.setNumberFormat("m/d/yyyy h:mm:ss");
+    }
+
     return {
       success: true,
       date: dateStr,
+      maPhieu: voucherCode,
+      voucherCode,
       savedCount: rowsToAppend.length,
     };
   } finally {

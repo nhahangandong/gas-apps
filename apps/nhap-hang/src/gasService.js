@@ -6,6 +6,24 @@ export function buildVendorKey(vendor, idx) {
   return code ? `${code}__${name}__${idx}` : `__${name}__${idx}`;
 }
 
+export function formatVoucherDateCompact(dateIso) {
+  const clean = String(dateIso || "").trim();
+  const digits = clean.replace(/\D/g, "");
+  if (digits.length >= 8) return digits.slice(0, 8);
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}${m}${d}`;
+}
+
+export function buildVoucherCode(dateIso, sequence = 1) {
+  const ymd = formatVoucherDateCompact(dateIso);
+  const seqNum = Math.max(1, parseInt(sequence, 10) || 1);
+  const seqStr = String(seqNum).padStart(2, "0");
+  return `MH${ymd}${seqStr}`;
+}
+
 export async function fetchDailyOrderReceiveData(date, forceRefresh = false) {
   const res = await callGas("getDailyOrderReceiveData", [
     date,
@@ -16,6 +34,8 @@ export async function fetchDailyOrderReceiveData(date, forceRefresh = false) {
       ok: false,
       error: (res && res.error) || "Dữ liệu trả về không hợp lệ.",
       date,
+      nextSequence: 1,
+      suggestedVoucherCode: buildVoucherCode(date, 1),
       items: [],
       vendors: [],
       costGroups: [],
@@ -33,9 +53,17 @@ export async function fetchDailyOrderReceiveData(date, forceRefresh = false) {
     _key: buildVendorKey(v, idx),
   }));
 
+  const resolvedDate = res.date || date;
+  const nextSequence = Math.max(1, parseInt(res.nextSequence, 10) || 1);
+  const suggestedVoucherCode =
+    String(res.suggestedVoucherCode || "").trim() ||
+    buildVoucherCode(resolvedDate, nextSequence);
+
   return {
     ok: true,
-    date: res.date || date,
+    date: resolvedDate,
+    nextSequence,
+    suggestedVoucherCode,
     items: Array.isArray(res.items) ? res.items : [],
     vendors,
     costGroups: Array.isArray(res.costGroups) ? res.costGroups : [],
@@ -44,6 +72,7 @@ export async function fetchDailyOrderReceiveData(date, forceRefresh = false) {
 
 export function buildOrderReceiveBatchPayload({
   date,
+  voucherCode,
   mode,
   staffName,
   pendingEntries,
@@ -58,10 +87,20 @@ export function buildOrderReceiveBatchPayload({
   const firstEntryWithVendor = pendingEntries.find(
     (e) => e.supplierName || e.supplierCode,
   );
+  const cleanVoucherCode =
+    String(voucherCode || "").trim() || buildVoucherCode(date, 1);
+
+  const enrichedEntries = pendingEntries.map((entry) => ({
+    ...entry,
+    maPhieu: cleanVoucherCode,
+    voucherCode: cleanVoucherCode,
+  }));
 
   return {
     payload: {
       date,
+      maPhieu: cleanVoucherCode,
+      voucherCode: cleanVoucherCode,
       mode: String(mode || "").toLowerCase(),
       staffName,
       supplierCode:
@@ -72,9 +111,10 @@ export function buildOrderReceiveBatchPayload({
       departmentScope: "",
       costGroupCode: "",
       orderDate: date,
-      entries: pendingEntries,
+      entries: enrichedEntries,
     },
     distinctSuppliers,
+    voucherCode: cleanVoucherCode,
   };
 }
 

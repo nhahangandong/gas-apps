@@ -1,21 +1,23 @@
-import { escapeHtml, formatQty } from "@gas-apps/shared-core/format";
 import {
-  parseValidQty,
-  parseValidPrice,
-} from "@gas-apps/shared-core/dateAndNumber";
+  escapeHtml,
+  formatQty,
+  formatMoney,
+} from "@gas-apps/shared-core/format";
+import { parseValidQty } from "@gas-apps/shared-core/dateAndNumber";
 import {
   getItemUnits,
   getDefaultUnitIndex,
   getUnitFactor,
   calcConvertedQty,
-  calcLineTotal,
   formatConversionHint,
 } from "@gas-apps/shared-core/units";
 import {
   state,
   roundQty,
   buildVendorShortTitle,
+  getHeaderDefaultVendor,
   getCardSelectedVendor,
+  getActiveVoucherCode,
   getDraftKey,
   getRemainingToReceiveBaseQty,
   shouldHideFillRemaining,
@@ -26,8 +28,8 @@ import {
   getCostGroupOptionsForItem,
   resolveItemCostGroup,
   getFilteredItems,
-  getEffectivePriceText,
   getEffectiveLineTotal,
+  getPendingEntries,
   hasDraftActivity,
 } from "./state.js";
 
@@ -147,11 +149,285 @@ function renderAdjustOrderBtn(item, draft, adjustDelta) {
   `;
 }
 
+export function renderVoucherComposerAndLines(el) {
+  const isReceive = state.activeMode === "RECEIVE";
+  el.receiveSetupBar?.classList.toggle("hidden", !isReceive);
+  el.orderStaffBar?.classList.toggle("hidden", isReceive);
+  el.receiveComposerCard?.classList.toggle("hidden", !isReceive);
+
+  if (!isReceive) return;
+
+  const isDesktop = window.innerWidth >= 900;
+  const showCards = !isDesktop || Boolean(state.showReceiveCardsOnDesktop);
+  if (el.toggleReceiveCardsBtn) {
+    el.toggleReceiveCardsBtn.classList.toggle("hidden", !isDesktop);
+    el.toggleReceiveCardsBtn.textContent = showCards
+      ? "Ẩn danh sách gợi ý"
+      : "Hiện danh sách gợi ý";
+  }
+
+  const voucherCode = getActiveVoucherCode();
+  if (
+    el.voucherCodeInput &&
+    document.activeElement !== el.voucherCodeInput &&
+    el.voucherCodeInput.value !== voucherCode
+  ) {
+    el.voucherCodeInput.value = voucherCode;
+  }
+
+  if (el.composerVoucherPreview) {
+    el.composerVoucherPreview.textContent = voucherCode
+      ? `Phiếu: ${voucherCode}`
+      : "";
+  }
+
+  const headerVendor = getHeaderDefaultVendor();
+  if (el.headerVendorPickerLabel) {
+    el.headerVendorPickerLabel.textContent = headerVendor
+      ? buildVendorShortTitle(headerVendor)
+      : "Tất cả / Chọn từng dòng";
+  }
+  el.headerVendorPickerBtn?.classList.toggle(
+    "has-vendor",
+    Boolean(headerVendor),
+  );
+
+  const comp = state.composer || {};
+  const selectedItem = comp.itemCode
+    ? state.items.find((i) => i.code === comp.itemCode)
+    : null;
+
+  if (el.composerItemPickerLabel) {
+    el.composerItemPickerLabel.textContent = selectedItem
+      ? `${selectedItem.code} - ${selectedItem.name}`
+      : "-- Tìm & chọn mặt hàng để thêm --";
+  }
+  el.composerItemPickerBtn?.classList.toggle(
+    "has-vendor",
+    Boolean(selectedItem),
+  );
+
+  if (el.composerUnitSelect) {
+    if (selectedItem) {
+      const units = getItemUnits(selectedItem);
+      const safeIdx =
+        Number.isInteger(comp.unitIndex) &&
+        comp.unitIndex >= 0 &&
+        comp.unitIndex < units.length
+          ? comp.unitIndex
+          : getDefaultUnitIndex(selectedItem, "RECEIVE");
+      el.composerUnitSelect.disabled = false;
+      el.composerUnitSelect.innerHTML = units
+        .map(
+          (u, idx) =>
+            `<option value="${idx}"${idx === safeIdx ? " selected" : ""}>${escapeHtml(
+              u.label,
+            )}${!u.isBase ? ` (×${escapeHtml(formatQty(u.factor))})` : ""}</option>`,
+        )
+        .join("");
+    } else {
+      el.composerUnitSelect.disabled = true;
+      el.composerUnitSelect.innerHTML = `<option value="">ĐVT</option>`;
+    }
+  }
+
+  const resolvedCost = selectedItem
+    ? resolveItemCostGroup(selectedItem, { costGroupCode: comp.costGroupCode })
+    : findCostCodeLabelOnly(comp.costGroupCode);
+
+  if (el.composerCostPickerLabel) {
+    el.composerCostPickerLabel.textContent = resolvedCost.name || "Mặc định";
+  }
+  el.composerCostPickerBtn?.classList.toggle(
+    "has-cost",
+    Boolean(resolvedCost.code),
+  );
+
+  if (
+    el.composerQtyInput &&
+    document.activeElement !== el.composerQtyInput &&
+    el.composerQtyInput.value !== String(comp.qty ?? "")
+  ) {
+    el.composerQtyInput.value = String(comp.qty ?? "");
+  }
+
+  const compQty = parseFloat(comp.qty);
+  const effectiveCompPrice =
+    comp.unitPrice !== undefined && String(comp.unitPrice ?? "").trim() !== ""
+      ? String(comp.unitPrice ?? "")
+      : selectedItem && roundQty(selectedItem.lastUnitPrice) > 0
+        ? String(roundQty(selectedItem.lastUnitPrice))
+        : "";
+
+  if (
+    el.composerPriceInput &&
+    document.activeElement !== el.composerPriceInput &&
+    el.composerPriceInput.value !== effectiveCompPrice
+  ) {
+    el.composerPriceInput.value = effectiveCompPrice;
+  }
+
+  const compPriceNum = parseFloat(effectiveCompPrice);
+  const compManualTotalNum = parseFloat(comp.manualTotal);
+  const hasCompManualTotal =
+    Boolean(comp.isTotalManual) &&
+    String(comp.manualTotal ?? "").trim() !== "" &&
+    Number.isFinite(compManualTotalNum) &&
+    compManualTotalNum >= 0;
+  const computedCompTotal = hasCompManualTotal
+    ? roundQty(compManualTotalNum)
+    : Number.isFinite(compQty) &&
+        compQty > 0 &&
+        Number.isFinite(compPriceNum) &&
+        compPriceNum >= 0
+      ? roundQty(compQty * compPriceNum)
+      : 0;
+
+  if (
+    el.composerTotalInput &&
+    document.activeElement !== el.composerTotalInput
+  ) {
+    const nextTotalText = hasCompManualTotal
+      ? String(comp.manualTotal ?? "")
+      : computedCompTotal > 0
+        ? String(computedCompTotal)
+        : "";
+    if (el.composerTotalInput.value !== nextTotalText) {
+      el.composerTotalInput.value = nextTotalText;
+    }
+  }
+  el.composerTotalInput?.classList.toggle(
+    "is-manual-total",
+    Boolean(hasCompManualTotal),
+  );
+
+  if (
+    el.composerNoteInput &&
+    document.activeElement !== el.composerNoteInput &&
+    el.composerNoteInput.value !== String(comp.note ?? "")
+  ) {
+    el.composerNoteInput.value = String(comp.note ?? "");
+  }
+
+  if (
+    el.composerExpenseCheck &&
+    el.composerExpenseCheck.checked !== Boolean(comp.isExpense)
+  ) {
+    el.composerExpenseCheck.checked = Boolean(comp.isExpense);
+  }
+
+  const pendingEntries = getPendingEntries();
+  if (el.voucherLineCount) {
+    el.voucherLineCount.textContent = String(pendingEntries.length);
+  }
+
+  const totalAmount = pendingEntries.reduce(
+    (sum, entry) => sum + (Number(entry.lineTotal) || 0),
+    0,
+  );
+  if (el.voucherGrandTotal) {
+    el.voucherGrandTotal.textContent = formatMoney(totalAmount);
+  }
+
+  if (!el.voucherLinesContainer) return;
+
+  if (pendingEntries.length === 0) {
+    el.voucherLinesContainer.innerHTML = `<div class="voucher-lines-empty">Chưa có dòng nào trong phiếu. Chọn mặt hàng ở trên và nhấn + Thêm vào phiếu.</div>`;
+    return;
+  }
+
+  el.voucherLinesContainer.innerHTML = pendingEntries
+    .map((entry) => {
+      const isAdjust = entry.mode === "adjust";
+      const badgeClass = isAdjust
+        ? "badge-info"
+        : entry.isExpense
+          ? "badge-warn"
+          : "badge-done";
+      const typeLabel = isAdjust
+        ? "Cân báo"
+        : entry.isExpense
+          ? "Chi phí"
+          : "Nhận hàng";
+      const qtyPrefix = isAdjust && entry.qty > 0 ? "+" : "";
+      const metaParts = [
+        `${qtyPrefix}${formatQty(entry.qty)} ${entry.unitLabel || entry.baseUnit || ""}`,
+      ];
+      if (!isAdjust && entry.unitPrice > 0) {
+        metaParts.push(`ĐG: ${formatMoney(entry.unitPrice)}`);
+      }
+      if (!isAdjust && entry.lineTotal > 0) {
+        metaParts.push(`TT: ${formatMoney(entry.lineTotal)}`);
+      }
+      if (entry.supplierName) {
+        metaParts.push(`NCC: ${entry.supplierName}`);
+      }
+      if (entry.costGroupName) {
+        metaParts.push(`CP: ${entry.costGroupName}`);
+      }
+      if (entry.note) {
+        metaParts.push(entry.note);
+      }
+
+      return `
+        <div class="voucher-line-row">
+          <div class="voucher-line-main">
+            <div class="voucher-line-top">
+              <span class="code-badge">${escapeHtml(entry.code)}</span>
+              <span class="${badgeClass}">${escapeHtml(typeLabel)}</span>
+              <span class="voucher-line-name">${escapeHtml(entry.name)}</span>
+            </div>
+            <div class="voucher-line-sub">${escapeHtml(metaParts.join(" • "))}</div>
+          </div>
+          <button
+            type="button"
+            class="voucher-line-remove"
+            data-remove-line-code="${escapeHtml(entry.code)}"
+            data-remove-line-mode="${escapeHtml(entry.mode || "receive")}"
+            title="Xóa dòng khỏi phiếu"
+            aria-label="Xóa dòng ${escapeHtml(entry.name)}"
+          >✕</button>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function findCostCodeLabelOnly(code) {
+  const clean = String(code || "")
+    .trim()
+    .toUpperCase();
+  if (!clean) return { code: "", name: "" };
+  const found = (state.costGroups || []).find(
+    (c) =>
+      String(c.code || "")
+        .trim()
+        .toUpperCase() === clean,
+  );
+  return {
+    code: clean,
+    name: found ? String(found.name || clean).trim() : clean,
+  };
+}
+
 export function renderEntriesView(
   el,
   { onRetry = null, onScheduleViewport = null } = {},
 ) {
+  renderVoucherComposerAndLines(el);
+
   if (!el.listContainer) return;
+
+  const isReceive = state.activeMode === "RECEIVE";
+  const isDesktop = window.innerWidth >= 900;
+  const hideReceiveCardsOnDesktop =
+    isReceive && isDesktop && !Boolean(state.showReceiveCardsOnDesktop);
+
+  el.listContainer.classList.toggle("hidden", hideReceiveCardsOnDesktop);
+  if (hideReceiveCardsOnDesktop) {
+    onScheduleViewport?.();
+    return;
+  }
 
   if (state.loading) {
     el.listContainer.innerHTML = `<div class="state-box">${escapeHtml(state.statusText)}</div>`;
@@ -181,8 +457,6 @@ export function renderEntriesView(
     onScheduleViewport?.();
     return;
   }
-
-  const isReceive = state.activeMode === "RECEIVE";
 
   el.listContainer.innerHTML = items
     .map((item) => {
@@ -422,6 +696,7 @@ export function renderEntriesView(
 }
 
 export function syncCardLiveState(el, code) {
+  renderVoucherComposerAndLines(el);
   if (!el.listContainer) return;
   const card = el.listContainer.querySelector(
     `[data-card-code="${CSS.escape(code)}"]`,

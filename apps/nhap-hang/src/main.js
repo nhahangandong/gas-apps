@@ -16,7 +16,9 @@ import {
   getDefaultUnitIndex,
   buildVendorShortTitle,
   buildDefaultVoucherCode,
+  buildDefaultOrderVoucherCode,
   getActiveVoucherCode,
+  getActiveOrderVoucherCode,
   getFilteredVendors,
   getCardSelectedVendor,
   getDraftKey,
@@ -83,6 +85,21 @@ const el = {
   voucherLineCount: document.getElementById("voucherLineCount"),
   voucherGrandTotal: document.getElementById("voucherGrandTotal"),
   voucherLinesContainer: document.getElementById("voucherLinesContainer"),
+  orderComposerCard: document.getElementById("orderComposerCard"),
+  orderVoucherPreview: document.getElementById("orderVoucherPreview"),
+  toggleOrderCardsBtn: document.getElementById("toggleOrderCardsBtn"),
+  orderComposerItemPickerBtn: document.getElementById(
+    "orderComposerItemPickerBtn",
+  ),
+  orderComposerItemPickerLabel: document.getElementById(
+    "orderComposerItemPickerLabel",
+  ),
+  orderComposerQtyInput: document.getElementById("orderComposerQtyInput"),
+  orderComposerUnitSelect: document.getElementById("orderComposerUnitSelect"),
+  orderComposerNoteInput: document.getElementById("orderComposerNoteInput"),
+  commitOrderItemBtn: document.getElementById("commitOrderItemBtn"),
+  orderLineCount: document.getElementById("orderLineCount"),
+  orderLinesContainer: document.getElementById("orderLinesContainer"),
   vendorBackdrop: document.getElementById("vendorBackdrop"),
   vendorPickerPanel: document.getElementById("vendorPickerPanel"),
   vendorPickerTitle: document.getElementById("vendorPickerTitle"),
@@ -117,8 +134,18 @@ let pickerOpen = false;
 let lastPickerTriggerEl = null;
 let rafViewportId = null;
 
+if (el.headerVendorPickerBtn && !el.headerVendorPickerBtn.title) {
+  el.headerVendorPickerBtn.title = "Chọn NCC mặc định (Alt+V)";
+}
+
 if (typeof state.showReceiveCardsOnDesktop !== "boolean") {
   state.showReceiveCardsOnDesktop = false;
+}
+if (typeof state.showOrderCardsOnDesktop !== "boolean") {
+  state.showOrderCardsOnDesktop = false;
+}
+if (!Number.isInteger(state.orderRenderLimit) || state.orderRenderLimit <= 0) {
+  state.orderRenderLimit = 40;
 }
 
 function scrollToTopSmooth() {
@@ -172,7 +199,11 @@ function renderPickerList() {
   if (!el.vendorPickerList) return;
   const kw = foldVietnamese(state.sheetSearchKeyword);
 
-  if (state.pickerKind === "composer_item") {
+  if (
+    state.pickerKind === "composer_item" ||
+    state.pickerKind === "order_item"
+  ) {
+    const isOrderPicker = state.pickerKind === "order_item";
     const filteredItems = kw
       ? state.items.filter((i) =>
           foldVietnamese(
@@ -180,10 +211,16 @@ function renderPickerList() {
           ).includes(kw),
         )
       : state.items;
-    const activeCode = String(state.composer?.itemCode || "").trim();
+    const activeCode = String(
+      (isOrderPicker
+        ? state.orderComposer?.itemCode
+        : state.composer?.itemCode) || "",
+    ).trim();
 
     if (el.vendorPickerTitle) {
-      el.vendorPickerTitle.textContent = "Chọn mặt hàng thêm vào phiếu";
+      el.vendorPickerTitle.textContent = isOrderPicker
+        ? "Chọn mặt hàng thêm vào báo hàng"
+        : "Chọn mặt hàng thêm vào phiếu";
     }
     if (el.vendorSheetSearchInput) {
       el.vendorSheetSearchInput.placeholder =
@@ -564,6 +601,19 @@ function openPickerSheet(kind, targetItemCode = "", triggerEl = null) {
   }, 20);
 }
 
+function openDefaultVendorPickerShortcut({ toggleIfOpen = false } = {}) {
+  if (state.activeMode !== "RECEIVE" || isModalOpen()) return false;
+  if (!Array.isArray(state.vendors) || state.vendors.length === 0) return false;
+
+  if (toggleIfOpen && pickerOpen && state.pickerKind === "header_vendor") {
+    closePickerSheet(true);
+    return true;
+  }
+
+  openPickerSheet("header_vendor", "", el.headerVendorPickerBtn);
+  return true;
+}
+
 function closePickerSheet(restoreFocus = true) {
   pickerOpen = false;
   state.pickerKind = "";
@@ -597,6 +647,25 @@ function focusCardField(code, action) {
 function applyPickedValue(rawValue) {
   const kind = state.pickerKind;
   const code = state.pickerTargetItemCode;
+
+  if (kind === "order_item") {
+    const pickedCode = String(rawValue ?? "").trim();
+    const foundItem = pickedCode
+      ? state.items.find((i) => i.code === pickedCode) || null
+      : null;
+    state.orderComposer.itemCode = foundItem ? foundItem.code : "";
+    state.orderComposer.unitIndex = foundItem
+      ? getDefaultUnitIndex(foundItem, "ORDER")
+      : 0;
+    closePickerSheet(false);
+    renderEntriesView(el, {
+      onRetry: loadData,
+      onScheduleViewport: scheduleViewportSync,
+    });
+    el.orderComposerQtyInput?.focus();
+    el.orderComposerQtyInput?.select?.();
+    return;
+  }
 
   if (kind === "composer_item") {
     const pickedCode = String(rawValue ?? "").trim();
@@ -744,11 +813,17 @@ function applyPickedValue(rawValue) {
 
 function regenVoucherCode() {
   const nextSeq = Math.max(1, parseInt(state.nextSequence, 10) || 1);
-  const generated = buildDefaultVoucherCode(state.date, nextSeq);
-  state.voucherCode = generated;
-  state.suggestedVoucherCode = generated;
-  if (el.voucherCodeInput) {
-    el.voucherCodeInput.value = generated;
+  if (state.activeMode === "ORDER") {
+    const generatedOrder = buildDefaultOrderVoucherCode(state.date, nextSeq);
+    state.orderVoucherCode = generatedOrder;
+    state.suggestedOrderVoucherCode = generatedOrder;
+  } else {
+    const generated = buildDefaultVoucherCode(state.date, nextSeq);
+    state.voucherCode = generated;
+    state.suggestedVoucherCode = generated;
+    if (el.voucherCodeInput) {
+      el.voucherCodeInput.value = generated;
+    }
   }
   renderEntriesView(el, {
     onRetry: loadData,
@@ -766,6 +841,78 @@ function toggleReceiveCards() {
     onRetry: loadData,
     onScheduleViewport: scheduleViewportSync,
   });
+}
+
+function toggleOrderCards() {
+  const nextShow = !Boolean(state.showOrderCardsOnDesktop);
+  state.showOrderCardsOnDesktop = nextShow;
+  if (nextShow) {
+    state.orderRenderLimit = 40;
+  }
+  updateStatusCountersAndFooter(el, {
+    isSubmittingLock,
+    onSyncViewport: syncBottomSearchOffset,
+  });
+  renderEntriesView(el, {
+    onRetry: loadData,
+    onScheduleViewport: scheduleViewportSync,
+  });
+}
+
+function commitOrderItem({ reopenItemPicker = false } = {}) {
+  const comp = state.orderComposer || {};
+  const code = String(comp.itemCode || "").trim();
+  if (!code) {
+    openPickerSheet("order_item", "", el.orderComposerItemPickerBtn);
+    return false;
+  }
+  const item = state.items.find((i) => i.code === code);
+  if (!item) return false;
+
+  const q = parseFloat(comp.qty);
+  const hasQty = Number.isFinite(q) && q > 0;
+  const cleanNote = String(comp.note || "").trim();
+
+  if (!hasQty && !cleanNote) {
+    showModal(
+      "Thiếu số lượng báo",
+      "Vui lòng nhập Số lượng (hoặc Ghi chú) trước khi thêm vào phiếu báo hàng.",
+    );
+    el.orderComposerQtyInput?.focus();
+    return false;
+  }
+
+  const draftKey = getDraftKey(code, "ORDER");
+  const cur = state.drafts[draftKey] || {};
+
+  state.drafts[draftKey] = {
+    ...cur,
+    qty: hasQty ? String(roundQty(q)) : (cur.qty ?? ""),
+    unitIndex: Number.isInteger(comp.unitIndex)
+      ? comp.unitIndex
+      : getDefaultUnitIndex(item, "ORDER"),
+    note: cleanNote || cur.note || "",
+  };
+
+  state.orderComposer = {
+    itemCode: "",
+    qty: "",
+    unitIndex: 0,
+    note: "",
+  };
+
+  render();
+  updateStatusCountersAndFooter(el, {
+    isSubmittingLock,
+    onSyncViewport: syncBottomSearchOffset,
+  });
+
+  if (reopenItemPicker) {
+    openPickerSheet("order_item", "", el.orderComposerItemPickerBtn);
+  } else {
+    el.orderComposerItemPickerBtn?.focus();
+  }
+  return true;
 }
 
 function commitComposerItem({ reopenItemPicker = false } = {}) {
@@ -897,7 +1044,9 @@ function openDraftsPreviewModal() {
   const detailPrefix =
     state.activeMode === "RECEIVE"
       ? `Mã phiếu: ${getActiveVoucherCode()}\n`
-      : "";
+      : state.activeMode === "ORDER"
+        ? `Mã phiếu báo: ${getActiveOrderVoucherCode()}\n`
+        : "";
   showModal(
     preview.title,
     preview.body,
@@ -1043,6 +1192,12 @@ async function loadData(forceRefresh = false) {
       if (!state.voucherCode) {
         state.voucherCode = state.suggestedVoucherCode;
       }
+      state.suggestedOrderVoucherCode =
+        res.suggestedOrderVoucherCode ||
+        buildDefaultOrderVoucherCode(state.date, state.nextSequence);
+      if (!state.orderVoucherCode) {
+        state.orderVoucherCode = state.suggestedOrderVoucherCode;
+      }
       state.items = res.items;
       state.vendors = res.vendors;
       state.costGroups = res.costGroups;
@@ -1142,21 +1297,24 @@ async function handleSubmit() {
   });
 
   const activeVoucher =
-    state.activeMode === "RECEIVE" ? getActiveVoucherCode() : "";
+    state.activeMode === "RECEIVE"
+      ? getActiveVoucherCode()
+      : state.activeMode === "ORDER"
+        ? getActiveOrderVoucherCode()
+        : "";
   const builtBatch = buildOrderReceiveBatchPayload({
     date: state.date,
     mode: state.activeMode,
     staffName: cleanStaff,
     pendingEntries: pending,
   });
-  const payload =
-    state.activeMode === "RECEIVE"
-      ? {
-          ...builtBatch.payload,
-          maPhieu: activeVoucher,
-          voucherCode: activeVoucher,
-        }
-      : builtBatch.payload;
+  const payload = activeVoucher
+    ? {
+        ...builtBatch.payload,
+        maPhieu: activeVoucher,
+        voucherCode: activeVoucher,
+      }
+    : builtBatch.payload;
   const distinctSuppliers = builtBatch.distinctSuppliers;
 
   try {
@@ -1183,10 +1341,9 @@ async function handleSubmit() {
         state.activeMode === "RECEIVE" && distinctSuppliers.length > 0
           ? `\nNhà cung cấp: ${distinctSuppliers.join(", ")}`
           : "";
-      const voucherSummary =
-        state.activeMode === "RECEIVE"
-          ? `\nMã phiếu: ${res.maPhieu || res.voucherCode || activeVoucher}`
-          : "";
+      const voucherSummary = activeVoucher
+        ? `\nMã phiếu: ${res.maPhieu || res.voucherCode || activeVoucher}`
+        : "";
 
       showModal(
         "Lưu phiếu thành công",
@@ -1199,6 +1356,8 @@ async function handleSubmit() {
       });
       if (state.activeMode === "RECEIVE") {
         state.voucherCode = "";
+      } else if (state.activeMode === "ORDER") {
+        state.orderVoucherCode = "";
       }
       await loadData(true);
     } else {
@@ -1251,8 +1410,11 @@ bindAppEvents(el, {
   clearSuggestedPriceIfNeeded,
   onRegenVoucherCode: regenVoucherCode,
   onToggleReceiveCards: toggleReceiveCards,
+  onToggleOrderCards: toggleOrderCards,
   onCommitComposerItem: commitComposerItem,
+  onCommitOrderItem: commitOrderItem,
   onAddQuickExpenseRow: addQuickExpenseRow,
+  onQuickPickDefaultVendor: openDefaultVendorPickerShortcut,
 });
 
 render();

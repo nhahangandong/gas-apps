@@ -183,6 +183,106 @@
 
     <main class="main-area">
       <section id="viewEntries" class="view-section">
+        <!-- Khối Thêm mặt hàng vào phiếu Báo Hàng -->
+        <div id="orderComposerCard" class="receive-composer-card hidden">
+          <div class="composer-top">
+            <div class="composer-title-group">
+              <span class="composer-badge">Thêm dòng báo hàng</span>
+              <span
+                id="orderVoucherPreview"
+                class="composer-voucher-tag"
+              ></span>
+              <span class="composer-kbd-tip">
+                <kbd>Alt+N</kbd> Chọn món • <kbd>Enter</kbd> Ô tiếp / Thêm dòng
+                • <kbd>Ctrl+Enter</kbd> Gửi phiếu
+              </span>
+            </div>
+            <div class="composer-top-actions">
+              <button
+                id="toggleOrderCardsBtn"
+                type="button"
+                class="mini-btn composer-toggle-cards-btn"
+              >
+                Ẩn danh sách mặt hàng
+              </button>
+            </div>
+          </div>
+
+          <div class="composer-grid">
+            <div class="composer-field composer-item-field">
+              <label class="voucher-label">Chọn mặt hàng</label>
+              <button
+                id="orderComposerItemPickerBtn"
+                type="button"
+                class="control-input composer-picker-btn"
+              >
+                <span id="orderComposerItemPickerLabel"
+                  >-- Tìm &amp; chọn mặt hàng cần báo --</span
+                >
+                <span class="card-vendor-caret">▾</span>
+              </button>
+            </div>
+
+            <div class="composer-field">
+              <label for="orderComposerQtyInput" class="voucher-label"
+                >Số lượng</label
+              >
+              <input
+                id="orderComposerQtyInput"
+                type="number"
+                step="any"
+                min="0"
+                class="control-input order-composer-flow-input"
+                placeholder="0"
+              />
+            </div>
+
+            <div class="composer-field">
+              <label for="orderComposerUnitSelect" class="voucher-label"
+                >ĐVT</label
+              >
+              <select
+                id="orderComposerUnitSelect"
+                class="control-input order-composer-flow-input"
+              >
+                <option value="">ĐVT</option>
+              </select>
+            </div>
+
+            <div class="composer-field composer-note-field">
+              <label for="orderComposerNoteInput" class="voucher-label"
+                >Ghi chú báo hàng</label
+              >
+              <input
+                id="orderComposerNoteInput"
+                type="text"
+                class="control-input order-composer-flow-input"
+                placeholder="Ghi chú thêm cho món báo (Enter để thêm nhanh)..."
+              />
+            </div>
+
+            <div class="composer-actions">
+              <button
+                id="commitOrderItemBtn"
+                type="button"
+                class="submit-btn composer-commit-btn"
+              >
+                + Thêm vào báo hàng
+              </button>
+            </div>
+          </div>
+
+          <!-- Bảng / danh sách các dòng đang có trong phiếu báo hàng -->
+          <div id="orderLinesSection" class="voucher-lines-section">
+            <div class="voucher-lines-header">
+              <span class="voucher-lines-title">
+                Danh sách dòng báo hàng (<strong id="orderLineCount">0</strong>)
+              </span>
+            </div>
+            <div id="orderLinesContainer" class="voucher-lines-container"></div>
+          </div>
+        </div>
+
         <!-- Khối Thêm mặt hàng vào phiếu (hiển thị nổi bật khi ở chế độ Nhận Hàng) -->
         <div id="receiveComposerCard" class="receive-composer-card hidden">
           <div class="composer-top">

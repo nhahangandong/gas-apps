@@ -18,6 +18,7 @@ import {
   getHeaderDefaultVendor,
   getCardSelectedVendor,
   getActiveVoucherCode,
+  getActiveOrderVoucherCode,
   getDraftKey,
   getRemainingToReceiveBaseQty,
   shouldHideFillRemaining,
@@ -32,6 +33,8 @@ import {
   getPendingEntries,
   hasDraftActivity,
 } from "./state.js";
+
+const ORDER_BATCH_SIZE = 40;
 
 function renderCardVendorPickerBtn(item, draft) {
   if (state.vendors.length === 0) return "";
@@ -149,11 +152,154 @@ function renderAdjustOrderBtn(item, draft, adjustDelta) {
   `;
 }
 
+function findCostCodeLabelOnly(code) {
+  const clean = String(code || "")
+    .trim()
+    .toUpperCase();
+  if (!clean) return { code: "", name: "" };
+  const found = (state.costGroups || []).find(
+    (c) =>
+      String(c.code || "")
+        .trim()
+        .toUpperCase() === clean,
+  );
+  return {
+    code: clean,
+    name: found ? String(found.name || clean).trim() : clean,
+  };
+}
+
+export function renderOrderComposerAndLines(el) {
+  const isOrder = state.activeMode === "ORDER";
+  el.orderComposerCard?.classList.toggle("hidden", !isOrder);
+  if (!isOrder) return;
+
+  const isDesktop = window.innerWidth >= 900;
+  const showCards = !isDesktop || Boolean(state.showOrderCardsOnDesktop);
+  if (el.toggleOrderCardsBtn) {
+    el.toggleOrderCardsBtn.classList.toggle("hidden", !isDesktop);
+    el.toggleOrderCardsBtn.textContent = showCards
+      ? "Ẩn danh sách mặt hàng"
+      : "Hiện danh sách mặt hàng";
+  }
+
+  const orderVoucher = getActiveOrderVoucherCode();
+  if (el.orderVoucherPreview) {
+    el.orderVoucherPreview.textContent = orderVoucher
+      ? `Phiếu báo: ${orderVoucher}`
+      : "";
+  }
+
+  const comp = state.orderComposer || {};
+  const selectedItem = comp.itemCode
+    ? state.items.find((i) => i.code === comp.itemCode)
+    : null;
+
+  if (el.orderComposerItemPickerLabel) {
+    el.orderComposerItemPickerLabel.textContent = selectedItem
+      ? `${selectedItem.code} - ${selectedItem.name}`
+      : "-- Tìm & chọn mặt hàng cần báo --";
+  }
+  el.orderComposerItemPickerBtn?.classList.toggle(
+    "has-vendor",
+    Boolean(selectedItem),
+  );
+
+  if (el.orderComposerUnitSelect) {
+    if (selectedItem) {
+      const units = getItemUnits(selectedItem);
+      const safeIdx =
+        Number.isInteger(comp.unitIndex) &&
+        comp.unitIndex >= 0 &&
+        comp.unitIndex < units.length
+          ? comp.unitIndex
+          : getDefaultUnitIndex(selectedItem, "ORDER");
+      el.orderComposerUnitSelect.disabled = false;
+      el.orderComposerUnitSelect.innerHTML = units
+        .map(
+          (u, idx) =>
+            `<option value="${idx}"${idx === safeIdx ? " selected" : ""}>${escapeHtml(
+              u.label,
+            )}${!u.isBase ? ` (×${escapeHtml(formatQty(u.factor))})` : ""}</option>`,
+        )
+        .join("");
+    } else {
+      el.orderComposerUnitSelect.disabled = true;
+      el.orderComposerUnitSelect.innerHTML = `<option value="">ĐVT</option>`;
+    }
+  }
+
+  if (
+    el.orderComposerQtyInput &&
+    document.activeElement !== el.orderComposerQtyInput &&
+    el.orderComposerQtyInput.value !== String(comp.qty ?? "")
+  ) {
+    el.orderComposerQtyInput.value = String(comp.qty ?? "");
+  }
+
+  if (
+    el.orderComposerNoteInput &&
+    document.activeElement !== el.orderComposerNoteInput &&
+    el.orderComposerNoteInput.value !== String(comp.note ?? "")
+  ) {
+    el.orderComposerNoteInput.value = String(comp.note ?? "");
+  }
+
+  const pendingEntries = getPendingEntries();
+  if (el.orderLineCount) {
+    el.orderLineCount.textContent = String(pendingEntries.length);
+  }
+
+  if (!el.orderLinesContainer) return;
+
+  if (pendingEntries.length === 0) {
+    el.orderLinesContainer.innerHTML = `<div class="voucher-lines-empty">Chưa có dòng báo hàng nào. Chọn mặt hàng ở trên hoặc nhập trực tiếp trên danh sách bên dưới.</div>`;
+    return;
+  }
+
+  el.orderLinesContainer.innerHTML = pendingEntries
+    .map((entry) => {
+      const metaParts = [
+        `${formatQty(entry.qty)} ${entry.unitLabel || entry.baseUnit || ""}`,
+      ];
+      if (entry.warehouse) {
+        metaParts.push(entry.warehouse);
+      }
+      if (entry.note) {
+        metaParts.push(entry.note);
+      }
+
+      return `
+        <div class="voucher-line-row">
+          <div class="voucher-line-main">
+            <div class="voucher-line-top">
+              <span class="code-badge">${escapeHtml(entry.code)}</span>
+              <span class="badge-info">Báo hàng</span>
+              <span class="voucher-line-name">${escapeHtml(entry.name)}</span>
+            </div>
+            <div class="voucher-line-sub">${escapeHtml(metaParts.join(" • "))}</div>
+          </div>
+          <button
+            type="button"
+            class="voucher-line-remove"
+            data-remove-line-code="${escapeHtml(entry.code)}"
+            data-remove-line-mode="order"
+            title="Xóa dòng báo hàng"
+            aria-label="Xóa dòng ${escapeHtml(entry.name)}"
+          >✕</button>
+        </div>
+      `;
+    })
+    .join("");
+}
+
 export function renderVoucherComposerAndLines(el) {
   const isReceive = state.activeMode === "RECEIVE";
   el.receiveSetupBar?.classList.toggle("hidden", !isReceive);
   el.orderStaffBar?.classList.toggle("hidden", isReceive);
   el.receiveComposerCard?.classList.toggle("hidden", !isReceive);
+
+  renderOrderComposerAndLines(el);
 
   if (!isReceive) return;
 
@@ -393,23 +539,6 @@ export function renderVoucherComposerAndLines(el) {
     .join("");
 }
 
-function findCostCodeLabelOnly(code) {
-  const clean = String(code || "")
-    .trim()
-    .toUpperCase();
-  if (!clean) return { code: "", name: "" };
-  const found = (state.costGroups || []).find(
-    (c) =>
-      String(c.code || "")
-        .trim()
-        .toUpperCase() === clean,
-  );
-  return {
-    code: clean,
-    name: found ? String(found.name || clean).trim() : clean,
-  };
-}
-
 export function renderEntriesView(
   el,
   { onRetry = null, onScheduleViewport = null } = {},
@@ -419,12 +548,16 @@ export function renderEntriesView(
   if (!el.listContainer) return;
 
   const isReceive = state.activeMode === "RECEIVE";
+  const isOrder = state.activeMode === "ORDER";
   const isDesktop = window.innerWidth >= 900;
   const hideReceiveCardsOnDesktop =
     isReceive && isDesktop && !Boolean(state.showReceiveCardsOnDesktop);
+  const hideOrderCardsOnDesktop =
+    isOrder && isDesktop && state.showOrderCardsOnDesktop === false;
+  const hideCards = hideReceiveCardsOnDesktop || hideOrderCardsOnDesktop;
 
-  el.listContainer.classList.toggle("hidden", hideReceiveCardsOnDesktop);
-  if (hideReceiveCardsOnDesktop) {
+  el.listContainer.classList.toggle("hidden", hideCards);
+  if (hideCards) {
     onScheduleViewport?.();
     return;
   }
@@ -451,14 +584,29 @@ export function renderEntriesView(
     return;
   }
 
-  const items = getFilteredItems();
-  if (items.length === 0) {
+  const allItems = getFilteredItems();
+  if (allItems.length === 0) {
     el.listContainer.innerHTML = `<div class="state-box">Không tìm thấy mặt hàng phù hợp.</div>`;
     onScheduleViewport?.();
     return;
   }
 
-  el.listContainer.innerHTML = items
+  const hasSearchOrFilter =
+    Boolean(String(state.searchQuery || "").trim()) ||
+    String(state.itemGroupFilter || "ALL") !== "ALL" ||
+    String(state.statusFilter || "ALL") !== "ALL";
+
+  const currentLimit =
+    Number.isInteger(state.orderRenderLimit) && state.orderRenderLimit > 0
+      ? state.orderRenderLimit
+      : ORDER_BATCH_SIZE;
+  const visibleLimit = hasSearchOrFilter
+    ? Math.max(currentLimit, 120)
+    : currentLimit;
+  const items = allItems.slice(0, visibleLimit);
+  const remainingCount = Math.max(0, allItems.length - items.length);
+
+  const cardsHtml = items
     .map((item) => {
       const units = getItemUnits(item);
       const draftKey = getDraftKey(item.code, state.activeMode);
@@ -691,6 +839,31 @@ export function renderEntriesView(
       `;
     })
     .join("");
+
+  const loadMoreHtml =
+    remainingCount > 0
+      ? `<div class="load-more-wrap" style="padding:12px;text-align:center;">
+          <button
+            type="button"
+            id="loadMoreOrderItemsBtn"
+            class="mini-btn"
+            data-action="load-more-items"
+          >Hiện thêm ${escapeHtml(String(Math.min(remainingCount, ORDER_BATCH_SIZE)))} mặt hàng (còn ${escapeHtml(String(remainingCount))})</button>
+        </div>`
+      : "";
+
+  el.listContainer.innerHTML = cardsHtml + loadMoreHtml;
+
+  const loadMoreBtn = document.getElementById("loadMoreOrderItemsBtn");
+  if (loadMoreBtn) {
+    loadMoreBtn.addEventListener("click", () => {
+      state.orderRenderLimit = visibleLimit + ORDER_BATCH_SIZE;
+      renderEntriesView(el, {
+        onRetry,
+        onScheduleViewport,
+      });
+    });
+  }
 
   onScheduleViewport?.();
 }

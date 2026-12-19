@@ -17,6 +17,7 @@ import {
 import {
   renderEntriesView,
   renderVoucherComposerAndLines,
+  renderOrderComposerAndLines,
   syncCardLiveState,
 } from "./renderEntries.js";
 import { renderSummaryView } from "./renderSummary.js";
@@ -45,8 +46,11 @@ export function bindAppEvents(
     clearSuggestedPriceIfNeeded,
     onRegenVoucherCode,
     onToggleReceiveCards,
+    onToggleOrderCards,
     onCommitComposerItem,
+    onCommitOrderItem,
     onAddQuickExpenseRow,
+    onQuickPickDefaultVendor,
   },
 ) {
   function focusNextEntryInput(currentInput) {
@@ -70,6 +74,24 @@ export function bindAppEvents(
       el.composerPriceInput,
       el.composerTotalInput,
       el.composerNoteInput,
+    ].filter(Boolean);
+    const idx = order.indexOf(currentField);
+    if (idx >= 0 && idx + 1 < order.length) {
+      const next = order[idx + 1];
+      if (!next.disabled) {
+        next.focus();
+        next.select?.();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function focusNextOrderComposerField(currentField) {
+    const order = [
+      el.orderComposerQtyInput,
+      el.orderComposerUnitSelect,
+      el.orderComposerNoteInput,
     ].filter(Boolean);
     const idx = order.indexOf(currentField);
     if (idx >= 0 && idx + 1 < order.length) {
@@ -139,14 +161,40 @@ export function bindAppEvents(
         onCommitComposerItem?.({ reopenItemPicker: false });
         return;
       }
+      if (
+        (k === "a" || e.key === "Enter") &&
+        state.activeMode === "ORDER" &&
+        !pickerOpen &&
+        !isModalOpen?.()
+      ) {
+        e.preventDefault();
+        onCommitOrderItem?.({ reopenItemPicker: false });
+        return;
+      }
       if (k === "n" && state.activeMode === "RECEIVE" && !isModalOpen?.()) {
         e.preventDefault();
         openPickerSheet("composer_item", "", el.composerItemPickerBtn);
         return;
       }
-      if (k === "v" && state.activeMode === "RECEIVE" && !isModalOpen?.()) {
+      if (k === "n" && state.activeMode === "ORDER" && !isModalOpen?.()) {
         e.preventDefault();
-        openPickerSheet("header_vendor", "", el.headerVendorPickerBtn);
+        openPickerSheet("order_item", "", el.orderComposerItemPickerBtn);
+        return;
+      }
+      if (
+        k === "v" &&
+        window.innerWidth >= 900 &&
+        state.activeMode === "RECEIVE" &&
+        !isModalOpen?.()
+      ) {
+        e.preventDefault();
+        if (typeof onQuickPickDefaultVendor === "function") {
+          onQuickPickDefaultVendor({ toggleIfOpen: true });
+        } else if (pickerOpen && state.pickerKind === "header_vendor") {
+          closePickerSheet(true);
+        } else {
+          openPickerSheet("header_vendor", "", el.headerVendorPickerBtn);
+        }
         return;
       }
       if (k === "c" && state.activeMode === "RECEIVE" && !isModalOpen?.()) {
@@ -199,6 +247,22 @@ export function bindAppEvents(
     }
   });
 
+  el.orderComposerCard?.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target;
+    if (!target || !target.matches?.(".order-composer-flow-input")) return;
+
+    e.preventDefault();
+    if (target === el.orderComposerNoteInput) {
+      onCommitOrderItem?.({ reopenItemPicker: true });
+      return;
+    }
+
+    if (!focusNextOrderComposerField(target)) {
+      onCommitOrderItem?.({ reopenItemPicker: true });
+    }
+  });
+
   document.addEventListener("focusin", (e) => {
     const target = e.target;
     if (target && target.matches?.("input, select, textarea")) {
@@ -217,6 +281,7 @@ export function bindAppEvents(
     if (!el.dateSelect.value) return;
     state.date = el.dateSelect.value;
     state.voucherCode = "";
+    state.orderVoucherCode = "";
     loadData(false);
     scrollToTopSmooth?.();
   });
@@ -224,6 +289,7 @@ export function bindAppEvents(
   el.todayBtn?.addEventListener("click", () => {
     state.date = getTodayISO();
     state.voucherCode = "";
+    state.orderVoucherCode = "";
     loadData(false);
     scrollToTopSmooth?.();
   });
@@ -231,6 +297,7 @@ export function bindAppEvents(
   el.tomorrowBtn?.addEventListener("click", () => {
     state.date = addDaysISO(getTodayISO(), 1);
     state.voucherCode = "";
+    state.orderVoucherCode = "";
     loadData(false);
     scrollToTopSmooth?.();
   });
@@ -275,6 +342,10 @@ export function bindAppEvents(
     onToggleReceiveCards?.();
   });
 
+  el.toggleOrderCardsBtn?.addEventListener("click", () => {
+    onToggleOrderCards?.();
+  });
+
   el.headerVendorPickerBtn?.addEventListener("click", () => {
     openPickerSheet("header_vendor", "", el.headerVendorPickerBtn);
   });
@@ -295,6 +366,29 @@ export function bindAppEvents(
   el.clearReceiveStaffBtn?.addEventListener("click", () => {
     setStaffNameValue(el, "");
     el.staffNameInput?.focus();
+  });
+
+  el.orderComposerItemPickerBtn?.addEventListener("click", () => {
+    openPickerSheet("order_item", "", el.orderComposerItemPickerBtn);
+  });
+
+  el.orderComposerQtyInput?.addEventListener("input", () => {
+    state.orderComposer.qty = el.orderComposerQtyInput.value;
+    renderOrderComposerAndLines(el);
+  });
+
+  el.orderComposerUnitSelect?.addEventListener("change", () => {
+    state.orderComposer.unitIndex =
+      parseInt(el.orderComposerUnitSelect.value, 10) || 0;
+    renderOrderComposerAndLines(el);
+  });
+
+  el.orderComposerNoteInput?.addEventListener("input", () => {
+    state.orderComposer.note = el.orderComposerNoteInput.value;
+  });
+
+  el.commitOrderItemBtn?.addEventListener("click", () => {
+    onCommitOrderItem?.({ reopenItemPicker: false });
   });
 
   el.composerItemPickerBtn?.addEventListener("click", () => {
@@ -386,7 +480,7 @@ export function bindAppEvents(
     onAddQuickExpenseRow?.();
   });
 
-  el.voucherLinesContainer?.addEventListener("click", (e) => {
+  function handleRemoveLineClick(e) {
     const removeBtn = e.target.closest("button[data-remove-line-code]");
     if (!removeBtn) return;
     const code = removeBtn.getAttribute("data-remove-line-code");
@@ -404,6 +498,7 @@ export function bindAppEvents(
       const next = {
         ...cur,
         qty: "",
+        note: lineMode === "order" ? "" : cur.note,
         manualTotal: "",
         isTotalManual: false,
       };
@@ -412,7 +507,10 @@ export function bindAppEvents(
     }
 
     refreshEntriesAndCounters();
-  });
+  }
+
+  el.voucherLinesContainer?.addEventListener("click", handleRemoveLineClick);
+  el.orderLinesContainer?.addEventListener("click", handleRemoveLineClick);
 
   if (el.vendorSheetSearchInput) {
     el.vendorSheetSearchInput.addEventListener("input", () => {

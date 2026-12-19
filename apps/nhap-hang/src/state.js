@@ -60,11 +60,20 @@ export function buildDefaultVoucherCode(dateStr, seq = 1) {
   return `MH${ymd}${String(num).padStart(2, "0")}`;
 }
 
+export function buildDefaultOrderVoucherCode(dateStr, seq = 1) {
+  const compact = String(dateStr || getTodayISO()).replace(/\D/g, "");
+  const ymd = compact.length >= 8 ? compact.slice(0, 8) : "20260101";
+  const num = Math.max(1, parseInt(seq, 10) || 1);
+  return `BH${ymd}${String(num).padStart(2, "0")}`;
+}
+
 export const state = {
   activeMode: "ORDER",
   date: getTodayISO(),
   voucherCode: "",
   suggestedVoucherCode: "",
+  orderVoucherCode: "",
+  suggestedOrderVoucherCode: "",
   nextSequence: 1,
   items: [],
   vendors: [],
@@ -85,6 +94,9 @@ export const state = {
   searchQuery: "",
   statusFilter: "ALL",
   drafts: {},
+  showReceiveCardsOnDesktop: false,
+  showOrderCardsOnDesktop: false,
+  orderRenderLimit: 40,
   composer: {
     itemCode: "",
     qty: "",
@@ -95,6 +107,12 @@ export const state = {
     costGroupCode: "",
     note: "",
     isExpense: false,
+  },
+  orderComposer: {
+    itemCode: "",
+    qty: "",
+    unitIndex: 0,
+    note: "",
   },
   submitting: false,
 };
@@ -672,12 +690,28 @@ export function getActiveVoucherCode() {
   return buildDefaultVoucherCode(state.date, state.nextSequence || 1);
 }
 
+export function getActiveOrderVoucherCode() {
+  const current = String(state.orderVoucherCode || "")
+    .trim()
+    .toUpperCase();
+  if (current) return current;
+  const suggested = String(state.suggestedOrderVoucherCode || "")
+    .trim()
+    .toUpperCase();
+  if (suggested) return suggested;
+  return buildDefaultOrderVoucherCode(state.date, state.nextSequence || 1);
+}
+
 export function getPendingEntries() {
   if (state.activeMode === "SUMMARY") return [];
   const entries = [];
   const modeLower = state.activeMode.toLowerCase();
   const activeVoucher =
-    state.activeMode === "RECEIVE" ? getActiveVoucherCode() : "";
+    state.activeMode === "RECEIVE"
+      ? getActiveVoucherCode()
+      : state.activeMode === "ORDER"
+        ? getActiveOrderVoucherCode()
+        : "";
 
   for (const item of state.items) {
     const draft = state.drafts[getDraftKey(item.code, state.activeMode)];
@@ -685,6 +719,13 @@ export function getPendingEntries() {
 
     const qty = parseValidQty(draft.qty);
     const hasValidQty = qty !== null && qty > 0;
+    const note = String(draft.note || "").trim();
+    const hasOrderNoteOnly =
+      state.activeMode === "ORDER" && !hasValidQty && Boolean(note);
+
+    if (!hasValidQty && !hasOrderNoteOnly && !draft.autoAdjust) continue;
+
+    const effectiveQty = hasValidQty ? qty : 0;
     const units = getItemUnits(item);
     const activeUnit = units[draft.unitIndex || 0] || units[0];
     const factor = getUnitFactor(activeUnit);
@@ -696,7 +737,6 @@ export function getPendingEntries() {
       state.activeMode === "RECEIVE"
         ? getCardSelectedVendor(item, draft)
         : null;
-    const note = String(draft.note || "").trim();
     const isExpense =
       state.activeMode === "RECEIVE" ? Boolean(draft.isExpense) : false;
     const loaiGiaoDich =
@@ -711,7 +751,7 @@ export function getPendingEntries() {
       ? parseExpenseNoteOverride(note, item.name, rawUnitLabel)
       : { name: item.name, unitLabel: rawUnitLabel, hasOverride: false };
 
-    if (hasValidQty) {
+    if (hasValidQty || hasOrderNoteOnly) {
       const isTotalManual =
         state.activeMode === "RECEIVE" &&
         Boolean(draft.isTotalManual) &&
@@ -719,18 +759,18 @@ export function getPendingEntries() {
         Number.isFinite(parseFloat(draft.manualTotal)) &&
         parseFloat(draft.manualTotal) >= 0;
       const lineTotal =
-        state.activeMode === "RECEIVE"
+        state.activeMode === "RECEIVE" && hasValidQty
           ? isTotalManual
             ? roundQty(parseFloat(draft.manualTotal))
             : calcLineTotal(
-                qty,
+                effectiveQty,
                 parseValidPrice(getEffectivePriceText(item, draft)),
               )
           : 0;
       const unitPrice =
-        state.activeMode === "RECEIVE"
+        state.activeMode === "RECEIVE" && hasValidQty
           ? isTotalManual
-            ? roundQty(lineTotal / qty)
+            ? roundQty(lineTotal / effectiveQty)
             : parseValidPrice(getEffectivePriceText(item, draft))
           : 0;
 
@@ -749,9 +789,9 @@ export function getPendingEntries() {
         category: itemGroup,
         baseUnit: item.baseUnit || "",
         unitLabel: resolvedDisplay.unitLabel,
-        qty,
+        qty: effectiveQty,
         factor,
-        convertedQty: calcConvertedQty(qty, factor),
+        convertedQty: calcConvertedQty(effectiveQty, factor),
         unitPrice,
         lineTotal,
         isTotalManual,

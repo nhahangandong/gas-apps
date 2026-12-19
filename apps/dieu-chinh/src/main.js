@@ -85,7 +85,7 @@ document.getElementById("app").innerHTML = `
 
           <div class="field f-qty">
             <label id="qtyLabel" for="slDieuChinh">3. SL (+) (ĐVT: -) <span class="req">*</span></label>
-            <input id="slDieuChinh" type="number" inputmode="decimal" step="any" min="0.0001" placeholder="Nhập SL (Enter sang CP)..." />
+            <input id="slDieuChinh" type="number" inputmode="decimal" step="any" min="0.0001" placeholder="Nhập SL (Enter sang CP đích)..." />
           </div>
 
           <div class="field f-val">
@@ -103,7 +103,7 @@ document.getElementById("app").innerHTML = `
               <button type="button" id="clearSrcBtn" class="picker-clear" title="Xóa chọn">×</button>
               <div id="cpNguonDropdown" class="dropdown"></div>
             </div>
-            <div class="kbd-hint"><kbd>↑</kbd> <kbd>↓</kbd> di chuyển • <kbd>Enter</kbd> chọn • <kbd>Esc</kbd> đóng</div>
+            <div class="kbd-hint"><kbd>Alt+N</kbd> chọn MH • <kbd>Alt+Enter</kbd> thêm dòng • <kbd>Ctrl+Enter</kbd> gửi</div>
           </div>
 
           <div class="field f-dst">
@@ -138,7 +138,7 @@ document.getElementById("app").innerHTML = `
 
           <div class="field field-full">
             <div class="line-entry-actions">
-              <button type="button" id="btnAddLine" class="btn-add-line">+ Thêm dòng vào phiếu (Ctrl+Enter)</button>
+              <button type="button" id="btnAddLine" class="btn-add-line">+ Thêm dòng vào phiếu (Alt+Enter)</button>
               <button type="button" id="btnResetLine" class="btn-ghost">Xóa ô đang nhập</button>
             </div>
           </div>
@@ -175,7 +175,7 @@ document.getElementById("app").innerHTML = `
         </div>
 
         <div class="actions">
-          <button id="btnSave" class="btn-submit" type="submit">Gửi Phiếu (0 dòng)</button>
+          <button id="btnSave" class="btn-submit" type="submit">Gửi Phiếu (0 dòng) • Ctrl+Enter</button>
         </div>
         <div id="statusMsg" class="status"></div>
       </form>
@@ -258,6 +258,12 @@ function closeAllDropdowns(exceptId) {
   });
 }
 
+function isAnyDropdownOpen() {
+  return ["itemDropdown", "cpNguonDropdown", "cpDichDropdown"].some((id) =>
+    document.getElementById(id)?.classList.contains("open"),
+  );
+}
+
 document.addEventListener("click", (e) => {
   if (!e.target.closest(".picker-box")) {
     closeAllDropdowns();
@@ -331,7 +337,7 @@ function attachDropdownKeyboard(inputEl, ddEl, onOpenIfClosed) {
       if (!isOpen) return;
       e.preventDefault();
       applyActive(activeIndex - 1);
-    } else if (e.key === "Enter") {
+    } else if (e.key === "Enter" && !e.altKey && !e.ctrlKey && !e.metaKey) {
       if (!isOpen) return;
       const rows = getRows();
       const target = activeIndex >= 0 ? rows[activeIndex] : rows[0];
@@ -595,7 +601,9 @@ function renderLinesList() {
   countText.textContent = String(count);
   totalQtyText.textContent = `Tổng SL: ${formatNum(totalQty)}`;
   btnSave.textContent =
-    count > 0 ? `Gửi Phiếu (${count} dòng)` : "Gửi Phiếu (0 dòng)";
+    count > 0
+      ? `Gửi Phiếu (${count} dòng) • Ctrl+Enter`
+      : "Gửi Phiếu (0 dòng) • Ctrl+Enter";
   btnSave.disabled = count === 0;
 
   if (count === 0) {
@@ -846,20 +854,62 @@ attachDropdownKeyboard(itemInputEl, itemDropdownEl, () => {
   });
 });
 
+// document.getElementById("slDieuChinh").addEventListener("keydown", (e) => {
+//   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+//     e.preventDefault();
+//     document.getElementById("adjForm").requestSubmit();
+//   } else if (e.altKey && e.key === "Enter") {
+//     e.preventDefault();
+//     addCurrentLineToBatch();
+//   } else if (e.key === "Enter") {
+//     e.preventDefault();
+//     document.getElementById("cpNguonInput").focus();
+//   }
+// });
+
 document.getElementById("slDieuChinh").addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+    e.preventDefault();
+    document.getElementById("adjForm").requestSubmit();
+  } else if (e.altKey && e.key === "Enter") {
     e.preventDefault();
     addCurrentLineToBatch();
   } else if (e.key === "Enter") {
     e.preventDefault();
-    document.getElementById("cpNguonInput").focus();
+    if (isInternalSaleReason(document.getElementById("lyDo").value)) {
+      document.getElementById("btnAddLine").focus();
+    } else {
+      document.getElementById("cpDichInput").focus();
+    }
   }
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.altKey && (e.key === "a" || e.key === "A")) {
+  const key = String(e.key || "").toLowerCase();
+
+  if (e.altKey && !e.ctrlKey && !e.metaKey && key === "n") {
+    e.preventDefault();
+    closeAllDropdowns("itemDropdown");
+    itemInputEl.focus();
+    itemInputEl.select?.();
+    renderItemDropdown(state.selectedItem ? "" : itemInputEl.value);
+    return;
+  }
+
+  if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "Enter") {
+    if (isAnyDropdownOpen()) return;
     e.preventDefault();
     addCurrentLineToBatch();
+    return;
+  }
+
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "Enter") {
+    if (isAnyDropdownOpen()) return;
+    const btnSave = document.getElementById("btnSave");
+    if (btnSave && !btnSave.disabled) {
+      e.preventDefault();
+      document.getElementById("adjForm").requestSubmit();
+    }
   }
 });
 

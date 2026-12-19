@@ -111,10 +111,19 @@ function getNextVoucherSequenceForDate_(txSheet, txMap, dateStr) {
           ? txMap["So_Phieu"]
           : -1;
     const dateCol = typeof txMap["Ngay"] === "number" ? txMap["Ngay"] : -1;
+    const typeCol =
+      typeof txMap["Loai_Giao_Dich"] === "number"
+        ? txMap["Loai_Giao_Dich"]
+        : typeof txMap["Loai"] === "number"
+          ? txMap["Loai"]
+          : -1;
     const noteCol =
       typeof txMap["Ghi_Chu"] === "number" ? txMap["Ghi_Chu"] : -1;
 
     for (const r of rows) {
+      const rowMode = typeCol >= 0 ? normalizeMode(r[typeCol]) : "receive";
+      if (rowMode === "order" || rowMode === "adjust") continue;
+
       const rowDate = dateCol >= 0 ? normalizeDateISO(r[dateCol]) : "";
       const rawVoucher =
         voucherCol >= 0 ? String(r[voucherCol] ?? "").trim() : "";
@@ -891,6 +900,32 @@ function getDailyOrderReceiveData(targetDate) {
   };
 }
 
+function resolveVoucherCodeForEntry_(
+  mode,
+  entry,
+  payloadVoucherCode,
+  receiveVoucherCode,
+) {
+  if (mode !== "receive") {
+    return "";
+  }
+  const entryVoucher = String(
+    (entry && (entry.maPhieu || entry.voucherCode)) || "",
+  )
+    .trim()
+    .toUpperCase();
+  if (entryVoucher && !entryVoucher.startsWith("BH")) {
+    return entryVoucher;
+  }
+  const reqVoucher = String(payloadVoucherCode || "")
+    .trim()
+    .toUpperCase();
+  if (reqVoucher && !reqVoucher.startsWith("BH")) {
+    return reqVoucher;
+  }
+  return receiveVoucherCode;
+}
+
 function submitOrderReceiveBatch(payload) {
   if (!payload || typeof payload !== "object") {
     return { success: false, message: "Dữ liệu gửi lên không hợp lệ." };
@@ -974,10 +1009,10 @@ function submitOrderReceiveBatch(payload) {
       .trim()
       .toUpperCase();
     const ymdPrefix = `MH${formatVoucherDateCompact_(dateStr)}`;
-    let voucherCode = requestedVoucher;
-    if (!voucherCode || !voucherCode.startsWith(ymdPrefix)) {
+    let receiveVoucherCode = requestedVoucher;
+    if (!receiveVoucherCode || !receiveVoucherCode.startsWith(ymdPrefix)) {
       const nextSeq = getNextVoucherSequenceForDate_(txSheet, txMap, dateStr);
-      voucherCode = buildVoucherCode_(dateStr, nextSeq);
+      receiveVoucherCode = buildVoucherCode_(dateStr, nextSeq);
     }
 
     const timestampColIdx =
@@ -1023,6 +1058,7 @@ function submitOrderReceiveBatch(payload) {
     const fallbackSupplierCodeRaw = String(payload.supplierCode || "").trim();
 
     const rowsToAppend = [];
+    const savedReceiveVouchers = new Set();
 
     for (const entry of entries) {
       const code = String(entry.code || "").trim();
@@ -1144,10 +1180,15 @@ function submitOrderReceiveBatch(payload) {
         .trim()
         .toUpperCase();
 
-      const entryVoucherCode =
-        String(entry.maPhieu || entry.voucherCode || "")
-          .trim()
-          .toUpperCase() || voucherCode;
+      const entryVoucherCode = resolveVoucherCodeForEntry_(
+        mode,
+        entry,
+        requestedVoucher,
+        receiveVoucherCode,
+      );
+      if (mode === "receive" && entryVoucherCode) {
+        savedReceiveVouchers.add(entryVoucherCode);
+      }
 
       const row = new Array(totalCols).fill("");
       const stampValue = new Date(now.getTime());
@@ -1220,21 +1261,24 @@ function submitOrderReceiveBatch(payload) {
       .getRange(startRow, 1, rowsToAppend.length, totalCols)
       .setValues(rowsToAppend);
 
-    if (colIdx.Timestamp >= 0) {
-      const tsRange = txSheet.getRange(
-        startRow,
-        colIdx.Timestamp + 1,
-        rowsToAppend.length,
-        1,
-      );
-      // tsRange.setNumberFormat("m/d/yyyy h:mm:ss");
-    }
+    // if (colIdx.Timestamp >= 0) {
+    //   const tsRange = txSheet.getRange(
+    //     startRow,
+    //     colIdx.Timestamp + 1,
+    //     rowsToAppend.length,
+    //     1,
+    //   );
+    //   tsRange.setNumberFormat("m/d/yyyy h:mm:ss");
+    // }
+
+    const returnedVoucher =
+      savedReceiveVouchers.size > 0 ? Array.from(savedReceiveVouchers)[0] : "";
 
     return {
       success: true,
       date: dateStr,
-      maPhieu: voucherCode,
-      voucherCode,
+      maPhieu: returnedVoucher,
+      voucherCode: returnedVoucher,
       savedCount: rowsToAppend.length,
     };
   } finally {

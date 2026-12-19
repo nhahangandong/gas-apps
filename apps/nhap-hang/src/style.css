@@ -665,6 +665,11 @@ body.is-summary-mode .main-area {
   max-width: 100%;
 }
 
+/* Report / Order Toolbar (Search + Category Filter on Desktop) */
+.order-toolbar-bar {
+  display: none;
+}
+
 #listContainer,
 .history-list {
   display: flex;
@@ -1625,6 +1630,75 @@ body.is-summary-mode .bottom-search-bar {
 
   .bottom-search-bar {
     display: none !important;
+  }
+
+  body.is-order-mode .order-toolbar-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    box-shadow: var(--shadow);
+  }
+
+  body.is-order-mode .order-toolbar-bar .search-wrap {
+    flex: 1 1 auto;
+    min-width: 220px;
+  }
+
+  body.is-order-mode .order-toolbar-bar .control-input {
+    height: 34px;
+    font-size: 12.5px;
+  }
+
+  body.is-order-mode .order-toolbar-bar .bottom-group-btn {
+    width: auto;
+    min-width: 180px;
+    max-width: 280px;
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+
+  body.is-order-mode .order-category-chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    max-width: 46%;
+    padding-bottom: 2px;
+  }
+
+  body.is-order-mode .order-cat-chip {
+    appearance: none;
+    border: 1px solid #cbd5e1;
+    background: var(--surface-soft);
+    color: var(--text-secondary);
+    border-radius: 999px;
+    height: 28px;
+    padding: 0 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  body.is-order-mode .order-cat-chip:hover {
+    background: #f1f5f9;
+  }
+
+  body.is-order-mode .order-cat-chip.is-active {
+    background: var(--primary);
+    color: #ffffff;
+    border-color: var(--primary);
+    font-weight: 700;
   }
 
   .composer-kbd-tip {

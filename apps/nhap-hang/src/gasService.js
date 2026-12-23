@@ -87,14 +87,22 @@ export function buildOrderReceiveBatchPayload({
   const firstEntryWithVendor = pendingEntries.find(
     (e) => e.supplierName || e.supplierCode,
   );
-  const cleanVoucherCode =
-    String(voucherCode || "").trim() || buildVoucherCode(date, 1);
+  const cleanVoucherCode = String(voucherCode || "")
+    .trim()
+    .toUpperCase();
 
-  const enrichedEntries = pendingEntries.map((entry) => ({
-    ...entry,
-    maPhieu: cleanVoucherCode,
-    voucherCode: cleanVoucherCode,
-  }));
+  const enrichedEntries = pendingEntries.map((entry) => {
+    const entryVoucher = String(
+      entry.maPhieu || entry.voucherCode || cleanVoucherCode || "",
+    )
+      .trim()
+      .toUpperCase();
+    return {
+      ...entry,
+      maPhieu: entryVoucher,
+      voucherCode: entryVoucher,
+    };
+  });
 
   return {
     payload: {

@@ -817,10 +817,12 @@ function regenVoucherCode() {
     const generatedOrder = buildDefaultOrderVoucherCode(state.date, nextSeq);
     state.orderVoucherCode = generatedOrder;
     state.suggestedOrderVoucherCode = generatedOrder;
+    state.voucherDate = state.date;
   } else {
     const generated = buildDefaultVoucherCode(state.date, nextSeq);
     state.voucherCode = generated;
     state.suggestedVoucherCode = generated;
+    state.voucherDate = state.date;
     if (el.voucherCodeInput) {
       el.voucherCodeInput.value = generated;
     }
@@ -1184,20 +1186,22 @@ async function loadData(forceRefresh = false) {
       state.vendors = [];
       state.costGroups = [];
     } else {
+      const prevDate = state.voucherDate;
       state.date = res.date;
       state.nextSequence = res.nextSequence || 1;
       state.suggestedVoucherCode =
         res.suggestedVoucherCode ||
         buildDefaultVoucherCode(state.date, state.nextSequence);
-      if (!state.voucherCode) {
+      if (!state.voucherCode || prevDate !== state.date) {
         state.voucherCode = state.suggestedVoucherCode;
       }
       state.suggestedOrderVoucherCode =
         res.suggestedOrderVoucherCode ||
         buildDefaultOrderVoucherCode(state.date, state.nextSequence);
-      if (!state.orderVoucherCode) {
+      if (!state.orderVoucherCode || prevDate !== state.date) {
         state.orderVoucherCode = state.suggestedOrderVoucherCode;
       }
+      state.voucherDate = state.date;
       state.items = res.items;
       state.vendors = res.vendors;
       state.costGroups = res.costGroups;
@@ -1254,6 +1258,7 @@ async function handleSubmit() {
       .trim()
       .toUpperCase();
     state.voucherCode = cleanVoucher;
+    state.voucherDate = state.date;
 
     const missingExpenseNoteEntry = pending.find(
       (e) => e.isExpense && !String(e.note || "").trim(),
@@ -1304,17 +1309,12 @@ async function handleSubmit() {
         : "";
   const builtBatch = buildOrderReceiveBatchPayload({
     date: state.date,
+    voucherCode: activeVoucher,
     mode: state.activeMode,
     staffName: cleanStaff,
     pendingEntries: pending,
   });
-  const payload = activeVoucher
-    ? {
-        ...builtBatch.payload,
-        maPhieu: activeVoucher,
-        voucherCode: activeVoucher,
-      }
-    : builtBatch.payload;
+  const payload = builtBatch.payload;
   const distinctSuppliers = builtBatch.distinctSuppliers;
 
   try {
@@ -1341,9 +1341,8 @@ async function handleSubmit() {
         state.activeMode === "RECEIVE" && distinctSuppliers.length > 0
           ? `\nNhà cung cấp: ${distinctSuppliers.join(", ")}`
           : "";
-      const voucherSummary = activeVoucher
-        ? `\nMã phiếu: ${res.maPhieu || res.voucherCode || activeVoucher}`
-        : "";
+      const savedVoucher = res.maPhieu || res.voucherCode || activeVoucher;
+      const voucherSummary = savedVoucher ? `\nMã phiếu: ${savedVoucher}` : "";
 
       showModal(
         "Lưu phiếu thành công",
@@ -1356,8 +1355,10 @@ async function handleSubmit() {
       });
       if (state.activeMode === "RECEIVE") {
         state.voucherCode = "";
+        state.voucherDate = "";
       } else if (state.activeMode === "ORDER") {
         state.orderVoucherCode = "";
+        state.voucherDate = "";
       }
       await loadData(true);
     } else {

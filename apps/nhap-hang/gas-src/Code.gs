@@ -914,16 +914,18 @@ function resolveVoucherCodeForEntry_(
   )
     .trim()
     .toUpperCase();
-  if (entryVoucher && !entryVoucher.startsWith("BH")) {
+  if (entryVoucher) {
     return entryVoucher;
   }
   const reqVoucher = String(payloadVoucherCode || "")
     .trim()
     .toUpperCase();
-  if (reqVoucher && !reqVoucher.startsWith("BH")) {
+  if (reqVoucher) {
     return reqVoucher;
   }
-  return receiveVoucherCode;
+  return String(receiveVoucherCode || "")
+    .trim()
+    .toUpperCase();
 }
 
 function submitOrderReceiveBatch(payload) {
@@ -1008,12 +1010,12 @@ function submitOrderReceiveBatch(payload) {
     )
       .trim()
       .toUpperCase();
-    const ymdPrefix = `MH${formatVoucherDateCompact_(dateStr)}`;
-    let receiveVoucherCode = requestedVoucher;
-    if (!receiveVoucherCode || !receiveVoucherCode.startsWith(ymdPrefix)) {
-      const nextSeq = getNextVoucherSequenceForDate_(txSheet, txMap, dateStr);
-      receiveVoucherCode = buildVoucherCode_(dateStr, nextSeq);
-    }
+    const receiveVoucherCode =
+      requestedVoucher ||
+      buildVoucherCode_(
+        dateStr,
+        getNextVoucherSequenceForDate_(txSheet, txMap, dateStr),
+      );
 
     const timestampColIdx =
       typeof txMap["Timestamp"] === "number"
@@ -1260,16 +1262,6 @@ function submitOrderReceiveBatch(payload) {
     txSheet
       .getRange(startRow, 1, rowsToAppend.length, totalCols)
       .setValues(rowsToAppend);
-
-    // if (colIdx.Timestamp >= 0) {
-    //   const tsRange = txSheet.getRange(
-    //     startRow,
-    //     colIdx.Timestamp + 1,
-    //     rowsToAppend.length,
-    //     1,
-    //   );
-    //   tsRange.setNumberFormat("m/d/yyyy h:mm:ss");
-    // }
 
     const returnedVoucher =
       savedReceiveVouchers.size > 0 ? Array.from(savedReceiveVouchers)[0] : "";

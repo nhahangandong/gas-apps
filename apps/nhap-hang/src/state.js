@@ -70,6 +70,7 @@ export function buildDefaultOrderVoucherCode(dateStr, seq = 1) {
 export const state = {
   activeMode: "ORDER",
   date: getTodayISO(),
+  voucherDate: "",
   voucherCode: "",
   suggestedVoucherCode: "",
   orderVoucherCode: "",

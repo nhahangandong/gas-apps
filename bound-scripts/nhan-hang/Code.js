@@ -12,6 +12,15 @@ const PO_CONFIG = {
       txTypeFilter: "Báo Hàng",
       title: "ĐƠN ĐẶT HÀNG",
       includePrice: false,
+      columnHeaders: [
+        "STT",
+        "Tên Hàng",
+        "SL Báo",
+        "ĐVT",
+        "SL Nhận",
+        "ĐVT Nhận",
+        "Ghi Chú",
+      ],
       footer: {
         enabled: true,
         gapRows: 1,
@@ -25,6 +34,15 @@ const PO_CONFIG = {
       txTypeFilter: "Nhận Hàng",
       title: "BIÊN BẢN GIAO NHẬN HÀNG HÓA",
       includePrice: true,
+      columnHeaders: [
+        "STT",
+        "Tên Hàng",
+        "Số lượng",
+        "ĐVT",
+        "Đơn Giá",
+        "Thành Tiền",
+        "Ghi Chú",
+      ],
       footer: {
         enabled: true,
         gapRows: 1,
@@ -98,17 +116,28 @@ function taoPhieuNhapHangDong(inputDate, vendorCodeOrName, modeKey) {
     .setValue(`Ngày giao hàng: ${deliveryDateStr}`);
 
   const rowsData = extractPoRows_(txSheet, deliveryDateStr, vendorInfo, mode);
-  const numCols = 8; // STT | Mã Hàng | Tên Hàng | Số lượng | ĐVT | Đơn Giá | Thành Tiền | Ghi Chú
+  const numCols = 7; // STT | Tên Hàng | SL Báo (Số lượng) | ĐVT | SL Nhận (Đơn Giá) | ĐVT Nhận (Thành Tiền) | Ghi Chú
   const startRow = PO_CONFIG.startRow;
   const startCol = PO_CONFIG.startCol;
 
-  // Dọn vùng dữ liệu cũ, chân trang cũ và xóa định dạng/căn lề cũ trước khi áp dụng định dạng mới
+  // Cập nhật tiêu đề cột động tại dòng ngay trên vùng dữ liệu (dòng 6)
+  if (
+    Array.isArray(mode.columnHeaders) &&
+    mode.columnHeaders.length === numCols &&
+    startRow > 1
+  ) {
+    outSheet
+      .getRange(startRow - 1, startCol, 1, numCols)
+      .setValues([mode.columnHeaders]);
+  }
+
+  // Dọn vùng dữ liệu cũ (mở rộng thêm 1 cột để xóa sạch cột I còn sót từ bản 8 cột cũ)
   const maxClearRows = Math.max(outSheet.getMaxRows() - startRow + 1, 1);
   const clearRange = outSheet.getRange(
     startRow,
     startCol,
     maxClearRows,
-    numCols,
+    numCols + 1,
   );
   clearRange.breakApart();
   clearRange.clearContent();
@@ -121,7 +150,7 @@ function taoPhieuNhapHangDong(inputDate, vendorCodeOrName, modeKey) {
   if (rowsData.length === 0) {
     outSheet
       .getRange(startRow, startCol, 1, numCols)
-      .setValues([["", "Chưa có dữ liệu", "", "", "", "", "", ""]]);
+      .setValues([["", "Chưa có dữ liệu", "", "", "", "", ""]]);
     return { count: 0, lastRow: startRow, mode: mode.key };
   }
 
@@ -137,39 +166,36 @@ function taoPhieuNhapHangDong(inputDate, vendorCodeOrName, modeKey) {
   );
   dataRange.setBorder(true, true, true, true, true, true);
 
-  // Áp dụng căn lề chuẩn cho từng cột để xóa sạch mọi căn giữa còn sót từ dòng gộp cũ
+  // Áp dụng căn lề chuẩn cho từng cột
   outSheet
     .getRange(startRow, startCol + 0, rowsData.length, 1)
     .setHorizontalAlignment("right"); // STT
   outSheet
     .getRange(startRow, startCol + 1, rowsData.length, 1)
-    .setHorizontalAlignment("left"); // Mã Hàng
-  outSheet
-    .getRange(startRow, startCol + 2, rowsData.length, 1)
     .setHorizontalAlignment("left"); // Tên Hàng
   outSheet
-    .getRange(startRow, startCol + 3, rowsData.length, 1)
-    .setHorizontalAlignment("right"); // Số lượng
+    .getRange(startRow, startCol + 2, rowsData.length, 1)
+    .setHorizontalAlignment("right"); // SL Báo / Số lượng
   outSheet
-    .getRange(startRow, startCol + 4, rowsData.length, 1)
+    .getRange(startRow, startCol + 3, rowsData.length, 1)
     .setHorizontalAlignment("left"); // ĐVT
   outSheet
+    .getRange(startRow, startCol + 4, rowsData.length, 1)
+    .setHorizontalAlignment("right"); // SL Nhận / Đơn Giá
+  outSheet
     .getRange(startRow, startCol + 5, rowsData.length, 1)
-    .setHorizontalAlignment("right"); // Đơn Giá
+    .setHorizontalAlignment(mode.includePrice ? "right" : "left"); // ĐVT Nhận (left) / Thành Tiền (right)
   outSheet
     .getRange(startRow, startCol + 6, rowsData.length, 1)
-    .setHorizontalAlignment("right"); // Thành Tiền
-  outSheet
-    .getRange(startRow, startCol + 7, rowsData.length, 1)
     .setHorizontalAlignment("left"); // Ghi Chú
 
   if (mode.includePrice) {
     const numFmt = PO_CONFIG.numberFormat || "#,##0";
     outSheet
-      .getRange(startRow, startCol + 5, rowsData.length, 1)
+      .getRange(startRow, startCol + 4, rowsData.length, 1)
       .setNumberFormat(numFmt); // Đơn Giá
     outSheet
-      .getRange(startRow, startCol + 6, rowsData.length, 1)
+      .getRange(startRow, startCol + 5, rowsData.length, 1)
       .setNumberFormat(numFmt); // Thành Tiền
   }
 
@@ -331,7 +357,7 @@ function extractPoRows_(sheet, targetDateStr, vendorInfo, mode) {
     }
 
     const ghiChu = idxGhiChu >= 0 ? String(row[idxGhiChu] || "").trim() : "";
-    result.push([stt++, maHang, tenHang, sl, dvt, donGia, thanhTien, ghiChu]);
+    result.push([stt++, tenHang, sl, dvt, donGia, thanhTien, ghiChu]);
   }
 
   return result;
@@ -362,7 +388,7 @@ function renderPoFooter_(
       .getRange(currentRow, startCol)
       .setValue(cfg.totalLabel || "TỔNG CỘNG");
 
-    const amountCol = startCol + 6;
+    const amountCol = startCol + 5; // Cột Thành Tiền trong bảng 7 cột (B:H)
     const amountColLetter = poColToLetter_(amountCol);
     sheet
       .getRange(currentRow, amountCol)
@@ -397,7 +423,7 @@ function renderPoFooter_(
     return;
   }
 
-  // Trạng thái Đặt Hàng: không dòng tổng cộng, đặt chân trang ở bên phải (cột F..I)
+  // Trạng thái Đặt Hàng: không dòng tổng cộng, đặt chân trang ở bên phải
   const orderSignRow = lastDataRow + (cfg.gapRows || 1) + 2;
   if (rightWidth > 0 && cfg.signRight) {
     const rightOnlyRange = sheet.getRange(

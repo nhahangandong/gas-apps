@@ -3,6 +3,7 @@
   import AdjustmentHeader from "./components/AdjustmentHeader.svelte";
   import LineEntryForm, { type FocusTarget } from "./components/LineEntryForm.svelte";
   import LinesList from "./components/LinesList.svelte";
+  import TransferSummaryTab from "./components/TransferSummaryTab.svelte";
   import type { PickerOption } from "./components/SearchablePicker.svelte";
   import {
     callGas,
@@ -15,6 +16,7 @@
     type ExceptionRule,
     type FormMasterData,
   } from "./lib/gasClient";
+  import type { TransferSummaryFilter, TransferSummaryResponse } from "./lib/summaryTypes";
   import {
     foldText,
     isInternalSaleReason,
@@ -30,6 +32,11 @@
   interface IndexedCostCenter extends CostCenterItem {
     searchKey: string;
   }
+
+  let activeTab = $state<"form" | "summary">("form");
+  let summaryLoading = $state(false);
+  let summaryError = $state("");
+  let summaryData = $state<TransferSummaryResponse | null>(null);
 
   let kyThang = $state("");
   let ngay = $state("");
@@ -391,6 +398,31 @@
     }
   }
 
+  async function loadSummary(filter: TransferSummaryFilter) {
+    summaryLoading = true;
+    summaryError = "";
+    try {
+      const res = await callGas<TransferSummaryResponse>("getTransferSummary", [filter]);
+      if (!res?.ok) {
+        summaryError = res?.error || "Không tải được tổng hợp xuất hàng.";
+        return;
+      }
+      summaryData = res;
+    } catch (err) {
+      summaryError = err instanceof Error ? err.message : String(err);
+    } finally {
+      summaryLoading = false;
+    }
+  }
+
+  function switchTab(tab: "form" | "summary") {
+    activeTab = tab;
+    if (tab === "summary" && !summaryData) {
+      const targetDate = ngay || new Date().toISOString().slice(0, 10);
+      void loadSummary({ fromDate: targetDate, toDate: targetDate, dept: "", reason: "" });
+    }
+  }
+
   onMount(() => {
     nguoiLap = loadSavedUser();
     lines = loadDraftLines();
@@ -402,6 +434,7 @@
     };
 
     const onKeydown = (e: KeyboardEvent) => {
+      if (activeTab !== "form") return;
       const anyOpen = openPickers.item || openPickers.src || openPickers.dst;
       const key = String(e.key || "").toLowerCase();
 
@@ -475,92 +508,151 @@
       <span class="badge">DIEU_CHINH</span>
     </div>
 
-    <form bind:this={formEl} onsubmit={handleSubmit} autocomplete="off">
-      <div class="grid">
-        <AdjustmentHeader
-          bind:kyThang
-          bind:ngay
-          bind:boPhan
-          bind:nguoiLap
-          {departments}
-          onDeptChange={() => handleDeptChange()}
+    <div class="top-tabs" role="tablist">
+      <button
+        type="button"
+        class="tab-btn"
+        class:active={activeTab === "form"}
+        role="tab"
+        aria-selected={activeTab === "form"}
+        onclick={() => switchTab("form")}
+      >
+        Phiếu Điều Chỉnh
+      </button>
+      <button
+        type="button"
+        class="tab-btn"
+        class:active={activeTab === "summary"}
+        role="tab"
+        aria-selected={activeTab === "summary"}
+        onclick={() => switchTab("summary")}
+      >
+        Tổng Hợp Xuất Hàng
+      </button>
+    </div>
+
+    {#if activeTab === "form"}
+      <form bind:this={formEl} onsubmit={handleSubmit} autocomplete="off">
+        <div class="grid">
+          <AdjustmentHeader
+            bind:kyThang
+            bind:ngay
+            bind:boPhan
+            bind:nguoiLap
+            {departments}
+            onDeptChange={() => handleDeptChange()}
+          />
+
+          <LineEntryForm
+            itemsCount={items.length}
+            {boPhan}
+            {selectedItem}
+            {itemQuery}
+            {itemOptions}
+            {itemMetaText}
+            {filterItemByDept}
+            bind:slDieuChinh
+            bind:gtDieuChinh
+            {currentUom}
+            {selectedSrcCode}
+            {srcQuery}
+            {srcOptions}
+            {filterSrcByDept}
+            {selectedDstCode}
+            {dstQuery}
+            {dstOptions}
+            {isInternalSale}
+            bind:lyDo
+            {focusTarget}
+            {focusSeq}
+            {selectAllItem}
+            {closePickersSeq}
+            onPickerOpenChange={(role, open) => {
+              openPickers = { ...openPickers, [role]: open };
+            }}
+            onToggleItemDeptFilter={() => (filterItemByDept = !filterItemByDept)}
+            onSelectItem={applyItemSelection}
+            onItemQueryChange={(v) => {
+              selectedItem = null;
+              itemQuery = v;
+            }}
+            onItemCommitFocus={(opt) => {
+              if (opt) triggerFocus("qty");
+            }}
+            onQtyKeydown={(e) => handleQtyKeydown(e)}
+            onToggleSrcDeptFilter={() => (filterSrcByDept = !filterSrcByDept)}
+            onSelectSrc={(opt) => applyCostCenter("src", opt)}
+            onSrcQueryChange={(v) => handleCostQueryChange("src", v)}
+            onSrcCommitFocus={() => triggerFocus(isInternalSale ? "addLine" : "dst")}
+            onSelectDst={(opt) => applyCostCenter("dst", opt)}
+            onDstQueryChange={(v) => handleCostQueryChange("dst", v)}
+            onReasonInput={() => handleReasonInput()}
+            onAddLine={addCurrentLineToBatch}
+            onResetLine={() => {
+              resetLineInputs();
+              triggerFocus("item");
+            }}
+          />
+        </div>
+
+        <LinesList
+          {lines}
+          onRemove={(idx) => {
+            lines = lines.filter((_, i) => i !== idx);
+            saveDraftLines(lines);
+          }}
+          onClearAll={() => {
+            lines = [];
+            saveDraftLines(lines);
+            clearStatus();
+          }}
         />
 
-        <LineEntryForm
-          itemsCount={items.length}
-          {boPhan}
-          {selectedItem}
-          {itemQuery}
-          {itemOptions}
-          {itemMetaText}
-          {filterItemByDept}
-          bind:slDieuChinh
-          bind:gtDieuChinh
-          {currentUom}
-          {selectedSrcCode}
-          {srcQuery}
-          {srcOptions}
-          {filterSrcByDept}
-          {selectedDstCode}
-          {dstQuery}
-          {dstOptions}
-          {isInternalSale}
-          bind:lyDo
-          {focusTarget}
-          {focusSeq}
-          {selectAllItem}
-          {closePickersSeq}
-          onPickerOpenChange={(role, open) => {
-            openPickers = { ...openPickers, [role]: open };
-          }}
-          onToggleItemDeptFilter={() => (filterItemByDept = !filterItemByDept)}
-          onSelectItem={applyItemSelection}
-          onItemQueryChange={(v) => {
-            selectedItem = null;
-            itemQuery = v;
-          }}
-          onItemCommitFocus={(opt) => {
-            if (opt) triggerFocus("qty");
-          }}
-          onQtyKeydown={(e) => handleQtyKeydown(e)}
-          onToggleSrcDeptFilter={() => (filterSrcByDept = !filterSrcByDept)}
-          onSelectSrc={(opt) => applyCostCenter("src", opt)}
-          onSrcQueryChange={(v) => handleCostQueryChange("src", v)}
-          onSrcCommitFocus={() => triggerFocus(isInternalSale ? "addLine" : "dst")}
-          onSelectDst={(opt) => applyCostCenter("dst", opt)}
-          onDstQueryChange={(v) => handleCostQueryChange("dst", v)}
-          onReasonInput={() => handleReasonInput()}
-          onAddLine={addCurrentLineToBatch}
-          onResetLine={() => {
-            resetLineInputs();
-            triggerFocus("item");
-          }}
-        />
-      </div>
-
-      <LinesList
-        {lines}
-        onRemove={(idx) => {
-          lines = lines.filter((_, i) => i !== idx);
-          saveDraftLines(lines);
-        }}
-        onClearAll={() => {
-          lines = [];
-          saveDraftLines(lines);
-          clearStatus();
-        }}
+        <div class="actions">
+          <button class="btn-submit" type="submit" disabled={submitting || lines.length === 0}>
+            {lines.length > 0
+              ? `Gửi Phiếu (${lines.length} dòng) • Ctrl+Enter`
+              : "Gửi Phiếu (0 dòng) • Ctrl+Enter"}
+          </button>
+        </div>
+        {#if statusType}
+          <div class="status show {statusType}">{statusText}</div>
+        {/if}
+      </form>
+    {:else}
+      <TransferSummaryTab
+        {departments}
+        defaultDate={ngay}
+        loading={summaryLoading}
+        error={summaryError}
+        data={summaryData}
+        onLoad={(filter) => void loadSummary(filter)}
       />
-
-      <div class="actions">
-        <button class="btn-submit" type="submit" disabled={submitting || lines.length === 0}>
-          {lines.length > 0
-            ? `Gửi Phiếu (${lines.length} dòng) • Ctrl+Enter`
-            : "Gửi Phiếu (0 dòng) • Ctrl+Enter"}
-        </button>
-      </div>
-      {#if statusType}
-        <div class="status show {statusType}">{statusText}</div>
-      {/if}
-    </form>
+    {/if}
   </div>
 </div>
+
+<style>
+  .top-tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .tab-btn {
+    padding: 7px 14px;
+    border-radius: 7px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .tab-btn.active {
+    background: #0f172a;
+    color: #ffffff;
+    border-color: #0f172a;
+  }
+</style>

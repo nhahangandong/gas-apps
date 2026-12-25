@@ -390,3 +390,248 @@ function submitAdjustment(payload) {
     lock.releaseLock();
   }
 }
+
+function toIsoDate_(val, tz) {
+  if (!val) return "";
+  if (
+    Object.prototype.toString.call(val) === "[object Date]" &&
+    !isNaN(val.getTime())
+  ) {
+    return Utilities.formatDate(val, tz, "yyyy-MM-dd");
+  }
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+  }
+  return s.slice(0, 10);
+}
+
+function getTransferSummary(filter) {
+  try {
+    const ss = openTargetSpreadsheet_();
+    const tz = ss.getSpreadsheetTimeZone() || Session.getScriptTimeZone();
+
+    const params = filter || {};
+    const fromDate = toIsoDate_(params.fromDate, tz);
+    const toDate = toIsoDate_(params.toDate || params.fromDate, tz);
+    const deptFilter = String(params.dept || "")
+      .trim()
+      .toUpperCase();
+    const reasonFilter = String(params.reason || "")
+      .trim()
+      .toLowerCase();
+
+    const itemMap = new Map();
+    const catSh = ss.getSheetByName(CATALOG_SHEET_NAME);
+    if (catSh && catSh.getLastRow() >= 2) {
+      const hMap = getHeaderMap_(catSh);
+      const deptIdx =
+        typeof hMap["Kho_Hang"] === "number"
+          ? hMap["Kho_Hang"]
+          : hMap["Bo_Phan"];
+      const rows = catSh
+        .getRange(2, 1, catSh.getLastRow() - 1, catSh.getLastColumn())
+        .getValues();
+      rows.forEach((r) => {
+        const code =
+          typeof hMap["Ma_Hang"] === "number"
+            ? String(r[hMap["Ma_Hang"]] || "")
+                .trim()
+                .toUpperCase()
+            : "";
+        if (!code) return;
+        itemMap.set(code, {
+          name:
+            typeof hMap["Ten_Hang"] === "number"
+              ? String(r[hMap["Ten_Hang"]] || "").trim()
+              : "",
+          dept:
+            typeof deptIdx === "number"
+              ? String(r[deptIdx] || "")
+                  .trim()
+                  .toUpperCase()
+              : "",
+          unit:
+            typeof hMap["DVT_Chuan"] === "number"
+              ? String(r[hMap["DVT_Chuan"]] || "").trim()
+              : "",
+        });
+      });
+    }
+
+    const cpMap = new Map();
+    const rawCosts = readTableByNameSafe_(ss, DIM_SHEET_NAME, "Nhom_Chi_Phi", [
+      "Ma_Chi_Phi",
+      "Ten_Nhom_Chi_Phi",
+    ]);
+    rawCosts.forEach((c) => {
+      const code = String(c.Ma_Chi_Phi || "")
+        .trim()
+        .toUpperCase();
+      if (code) cpMap.set(code, String(c.Ten_Nhom_Chi_Phi || "").trim());
+    });
+
+    const rawDepts = readTableByNameSafe_(ss, DIM_SHEET_NAME, "Bo_Phan", [
+      "Ma_Bo_Phan",
+      "Ten_Bo_Phan",
+    ]);
+    rawDepts.forEach((d) => {
+      const code = String(d.Ma_Bo_Phan || "")
+        .trim()
+        .toUpperCase();
+      if (code && !cpMap.has(code))
+        cpMap.set(code, String(d.Ten_Bo_Phan || "").trim());
+    });
+
+    const logSheet =
+      ss.getSheetByName(ADJUSTMENT_SHEET_NAME) ||
+      ss.getSheetByName("Dieu_Chinh_Log") ||
+      ss.getSheetByName("Form_Responses_1");
+    if (!logSheet || logSheet.getLastRow() < 2) {
+      return {
+        ok: true,
+        rows: [],
+        byPair: [],
+        totals: { count: 0, qty: 0, amount: 0 },
+      };
+    }
+
+    const lastCol = logSheet.getLastColumn();
+    const headers = logSheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    const idxOf = (names) =>
+      headers.findIndex((h) =>
+        names.includes(
+          String(h || "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, ""),
+        ),
+      );
+
+    const iDate = idxOf(["ngay", "date", "timestamp"]);
+    const iPeriod = idxOf(["kythang", "kykiemke", "period"]);
+    const iDept = idxOf(["bophan", "kho", "dept"]);
+    const iCode = idxOf(["mahang", "code"]);
+    const iName = idxOf(["tenhang", "tenmathang", "name"]);
+    const iUnit = idxOf(["dvt", "dvtchuan", "donvitinh", "unit"]);
+    const iQty = idxOf(["sldieuchinh", "soluong", "sl", "qty"]);
+    const iAmount = idxOf(["gtdieuchinh", "giatri", "thanhtien", "amount"]);
+    const iSrc = idxOf(["machiphinguon", "macpnguon", "cpnguon", "src"]);
+    const iDst = idxOf(["machiphidich", "macpdich", "cpdich", "dst"]);
+    const iReason = idxOf(["lydo", "reason"]);
+    const iStaff = idxOf(["nguoilap", "nguoikiem", "staff"]);
+
+    const rawRows = logSheet
+      .getRange(2, 1, logSheet.getLastRow() - 1, lastCol)
+      .getValues();
+    const rows = [];
+    const pairMap = new Map();
+    let totalQty = 0;
+    let totalAmount = 0;
+
+    rawRows.forEach((r) => {
+      const dateIso = iDate >= 0 ? toIsoDate_(r[iDate], tz) : "";
+      if (fromDate && dateIso && dateIso < fromDate) return;
+      if (toDate && dateIso && dateIso > toDate) return;
+
+      const code =
+        iCode >= 0
+          ? String(r[iCode] || "")
+              .trim()
+              .toUpperCase()
+          : "";
+      if (!code) return;
+      const meta = itemMap.get(code) || {};
+
+      const dept =
+        (iDept >= 0
+          ? String(r[iDept] || "")
+              .trim()
+              .toUpperCase()
+          : "") ||
+        meta.dept ||
+        "";
+      if (deptFilter && dept !== deptFilter) return;
+
+      const reason = iReason >= 0 ? String(r[iReason] || "").trim() : "";
+      if (reasonFilter && !reason.toLowerCase().includes(reasonFilter)) return;
+
+      const name =
+        (iName >= 0 ? String(r[iName] || "").trim() : "") || meta.name || code;
+      const unit =
+        (iUnit >= 0 ? String(r[iUnit] || "").trim() : "") || meta.unit || "";
+      const qty = iQty >= 0 ? Number(r[iQty] || 0) : 0;
+      const amount = iAmount >= 0 ? Number(r[iAmount] || 0) : 0;
+      const srcCode =
+        iSrc >= 0
+          ? String(r[iSrc] || "")
+              .trim()
+              .toUpperCase()
+          : "";
+      const dstCode =
+        iDst >= 0
+          ? String(r[iDst] || "")
+              .trim()
+              .toUpperCase()
+          : "";
+      const srcName = srcCode ? cpMap.get(srcCode) || "" : "";
+      const dstName = dstCode ? cpMap.get(dstCode) || "" : "";
+      const staff = iStaff >= 0 ? String(r[iStaff] || "").trim() : "";
+      const period =
+        iPeriod >= 0 ? String(r[iPeriod] || "").trim() : dateIso.slice(0, 7);
+
+      rows.push({
+        date: dateIso,
+        period,
+        dept,
+        code,
+        name,
+        unit,
+        qty,
+        amount,
+        srcCode,
+        srcName,
+        dstCode,
+        dstName,
+        reason,
+        staff,
+      });
+
+      totalQty += qty;
+      totalAmount += amount;
+
+      const pairKey = `${srcCode || "-"}→${dstCode || "-"}`;
+      const prev = pairMap.get(pairKey) || {
+        srcCode,
+        srcName,
+        dstCode,
+        dstName,
+        count: 0,
+        qty: 0,
+        amount: 0,
+      };
+      prev.count += 1;
+      prev.qty += qty;
+      prev.amount += amount;
+      pairMap.set(pairKey, prev);
+    });
+
+    rows.reverse();
+
+    return {
+      ok: true,
+      rows,
+      byPair: Array.from(pairMap.values()).sort((a, b) => b.amount - a.amount),
+      totals: {
+        count: rows.length,
+        qty: Math.round(totalQty * 10000) / 10000,
+        amount: Math.round(totalAmount),
+      },
+    };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : String(err) };
+  }
+}

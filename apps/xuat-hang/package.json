@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node -e \"const fs=require('fs'),path=require('path');fs.mkdirSync('gas-src',{recursive:true});fs.copyFileSync(path.join('dist','index.htm'),path.join('gas-src','index.html'));\"",
+    "build": "vite build && node -e \"const fs=require('fs'),path=require('path');fs.mkdirSync('gas-src',{recursive:true});fs.copyFileSync(path.join('dist','index.html'),path.join('gas-src','index.html'));\"",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json"
   },

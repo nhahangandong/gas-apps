@@ -26,7 +26,7 @@ export function roundQty(num) {
 export function formatQty(num) {
   const n = roundQty(num);
   return new Intl.NumberFormat("vi-VN", {
-    maximumFractionDigits: 4
+    maximumFractionDigits: 4,
   }).format(n);
 }
 
@@ -48,7 +48,7 @@ export function addDaysISO(isoStr, days) {
   const m = String(isoStr || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return getTodayISO();
   const dt = new Date(
-    Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + Number(days || 0))
+    Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + Number(days || 0)),
   );
   const y = dt.getUTCFullYear();
   const mo = String(dt.getUTCMonth() + 1).padStart(2, "0");
@@ -57,7 +57,8 @@ export function addDaysISO(isoStr, days) {
 }
 
 export function parseValidQty(val) {
-  if (val === null || val === undefined || String(val).trim() === "") return null;
+  if (val === null || val === undefined || String(val).trim() === "")
+    return null;
   const n = Number(val);
   if (!Number.isFinite(n) || n <= 0) return null;
   return roundQty(n);
@@ -112,12 +113,16 @@ export function buildDraftKey(parts) {
   return parts.map((p) => String(p ?? "")).join("::");
 }
 
-export function buildDraftPreviewModalData({ entries = [], date = "", modeLabel = "" }) {
+export function buildDraftPreviewModalData({
+  entries = [],
+  date = "",
+  modeLabel = "",
+}) {
   if (!entries.length) {
     return {
       title: "Chưa có dữ liệu nháp",
       body: `Chưa có dòng ${modeLabel} nào cho ngày ${date}.`,
-      detail: ""
+      detail: "",
     };
   }
   const lines = entries.slice(0, 15).map((e) => {
@@ -127,11 +132,12 @@ export function buildDraftPreviewModalData({ entries = [], date = "", modeLabel 
     const nccStr = e.supplierName ? ` [${e.supplierName}]` : "";
     return `• ${e.code} ${e.name}: ${qtyStr} ${unitStr}${totalStr}${nccStr}`;
   });
-  const extra = entries.length > 15 ? `\n...và ${entries.length - 15} dòng khác` : "";
+  const extra =
+    entries.length > 15 ? `\n...và ${entries.length - 15} dòng khác` : "";
   return {
     title: `Xem trước phiếu ${modeLabel} (${entries.length} dòng)`,
     body: `Ngày: ${date}`,
-    detail: lines.join("\n") + extra
+    detail: lines.join("\n") + extra,
   };
 }
 
@@ -140,7 +146,13 @@ export function isZaloWebView() {
   return /Zalo/i.test(navigator.userAgent || "");
 }
 
-export function calcKeyboardOffset({ visualViewport, activeElement, windowInnerHeight, clientHeight, isZalo }) {
+export function calcKeyboardOffset({
+  visualViewport,
+  activeElement,
+  windowInnerHeight,
+  clientHeight,
+  isZalo,
+}) {
   if (!visualViewport) return 0;
   const isEditable =
     activeElement &&
@@ -149,8 +161,12 @@ export function calcKeyboardOffset({ visualViewport, activeElement, windowInnerH
       activeElement.tagName === "SELECT" ||
       activeElement.isContentEditable);
   if (!isEditable) return 0;
-  const refH = isZalo ? Math.max(windowInnerHeight || 0, clientHeight || 0) : (windowInnerHeight || 0);
-  const diff = Math.round(refH - visualViewport.height - visualViewport.offsetTop);
+  const refH = isZalo
+    ? Math.max(windowInnerHeight || 0, clientHeight || 0)
+    : windowInnerHeight || 0;
+  const diff = Math.round(
+    refH - visualViewport.height - visualViewport.offsetTop,
+  );
   return diff > 80 ? diff : 0;
 }
 

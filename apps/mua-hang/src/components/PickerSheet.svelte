@@ -3,6 +3,7 @@
 
   let { app, open = false, onClose, onApplyPicked } = $props();
   let searchEl = $state(null);
+  let listEl = $state(null);
 
   const kw = $derived(foldVietnamese(app.state.sheetSearchKeyword));
   const kind = $derived(app.state.pickerKind);
@@ -11,7 +12,8 @@
 
   $effect(() => {
     if (open) {
-      setTimeout(() => searchEl?.focus(), 20);
+      const t = setTimeout(() => searchEl?.focus(), 20);
+      return () => clearTimeout(t);
     }
   });
 
@@ -30,7 +32,7 @@
       }));
       return {
         title: isOrder ? "Chọn mặt hàng thêm vào báo hàng" : "Chọn mặt hàng thêm vào phiếu",
-        placeholder: "Tìm mã hoặc tên mặt hàng... (Enter để chọn)",
+        placeholder: "Tìm mã hoặc tên mặt hàng... (Tab vào mục đầu • Enter chọn)",
         clearRow: null,
         rows
       };
@@ -94,19 +96,67 @@
     };
   });
 
+  function focusOptionAt(idx) {
+    const el = listEl?.querySelector(`[data-picker-idx="${idx}"]`);
+    if (el) {
+      el.focus();
+      el.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function clearKeyword() {
+    app.state.sheetSearchKeyword = "";
+    app.state.pickerHighlightIndex = 0;
+    searchEl?.focus();
+  }
+
   function onSearchKeydown(e) {
     if (!open) return;
     const total = pickerConfig.rows.length;
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      app.state.pickerHighlightIndex = total ? (app.state.pickerHighlightIndex + 1) % total : -1;
+      const next = total ? (app.state.pickerHighlightIndex + 1) % total : -1;
+      app.state.pickerHighlightIndex = next;
+      if (next >= 0) focusOptionAt(next);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      app.state.pickerHighlightIndex = total ? ((app.state.pickerHighlightIndex - 1) % total + total) % total : -1;
+      const prev = total ? ((app.state.pickerHighlightIndex - 1) % total + total) % total : -1;
+      app.state.pickerHighlightIndex = prev;
+      if (prev >= 0) focusOptionAt(prev);
+    } else if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && window.innerWidth >= 900) {
+      if (total > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        app.state.pickerHighlightIndex = 0;
+        focusOptionAt(0);
+      }
     } else if (e.key === "Enter") {
       e.preventDefault();
       const picked = pickerConfig.rows[app.state.pickerHighlightIndex] || pickerConfig.rows[0];
       if (picked) onApplyPicked(picked.value);
+    }
+  }
+
+  function onOptionKeydown(e, idx, value) {
+    const total = pickerConfig.rows.length;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const next = total ? (idx + 1) % total : 0;
+      app.state.pickerHighlightIndex = next;
+      focusOptionAt(next);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (idx === 0) {
+        app.state.pickerHighlightIndex = 0;
+        searchEl?.focus();
+      } else {
+        const prev = (idx - 1 + total) % total;
+        app.state.pickerHighlightIndex = prev;
+        focusOptionAt(prev);
+      }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      onApplyPicked(value);
     }
   }
 </script>
@@ -121,21 +171,32 @@
       <button type="button" class="vendor-picker-close" aria-label="Đóng danh sách" onclick={() => onClose(true)}>✕</button>
     </div>
     <div class="vendor-picker-search-wrap">
-      <input
-        bind:this={searchEl}
-        type="text"
-        class="control-input"
-        placeholder={pickerConfig.placeholder}
-        autocomplete="off"
-        value={app.state.sheetSearchKeyword}
-        oninput={(e) => {
-          app.state.sheetSearchKeyword = e.currentTarget.value;
-          app.state.pickerHighlightIndex = 0;
-        }}
-        onkeydown={onSearchKeydown}
-      />
+      <div class="input-wrap picker-search-input-wrap">
+        <input
+          bind:this={searchEl}
+          type="text"
+          class="control-input has-clear picker-search-input"
+          placeholder={pickerConfig.placeholder}
+          autocomplete="off"
+          value={app.state.sheetSearchKeyword}
+          oninput={(e) => {
+            app.state.sheetSearchKeyword = e.currentTarget.value;
+            app.state.pickerHighlightIndex = 0;
+          }}
+          onkeydown={onSearchKeydown}
+        />
+        {#if app.state.sheetSearchKeyword}
+          <button
+            type="button"
+            class="clear-search-btn"
+            tabindex="-1"
+            aria-label="Xóa từ khóa tìm kiếm"
+            onclick={clearKeyword}
+          >✕</button>
+        {/if}
+      </div>
     </div>
-    <div class="vendor-picker-list">
+    <div class="vendor-picker-list" bind:this={listEl}>
       {#if pickerConfig.clearRow}
         <button type="button" class="vendor-option-card" class:is-selected={pickerConfig.clearRow.selected} onclick={() => onApplyPicked(pickerConfig.clearRow.value)}>
           <div class="vendor-option-main">
@@ -151,9 +212,12 @@
         {#each pickerConfig.rows as row, idx (row.value + "::" + idx)}
           <button
             type="button"
+            data-picker-idx={idx}
             class="vendor-option-card"
             class:is-selected={row.selected}
             class:is-keyboard-active={idx === app.state.pickerHighlightIndex}
+            onfocus={() => (app.state.pickerHighlightIndex = idx)}
+            onkeydown={(e) => onOptionKeydown(e, idx, row.value)}
             onclick={() => onApplyPicked(row.value)}
           >
             <div class="vendor-option-main">

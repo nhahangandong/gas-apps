@@ -28,6 +28,13 @@
   const isReceive = $derived(app.state.activeMode === "RECEIVE");
   const isSummary = $derived(app.state.activeMode === "SUMMARY");
 
+  const isListOpen = $derived.by(() => {
+    if (isSummary) return false;
+    if (isReceive) return Boolean(app.state.showReceiveCardsOnDesktop);
+    if (isOrder) return Boolean(app.state.showOrderCardsOnDesktop);
+    return false;
+  });
+
   const hasSearchOrFilter = $derived(
     Boolean(String(app.state.searchQuery || "").trim()) ||
       String(app.state.itemGroupFilter || "ALL") !== "ALL" ||
@@ -40,18 +47,8 @@
   const visibleItems = $derived(app.filteredItems.slice(0, visibleLimit));
   const remainingCount = $derived(Math.max(0, app.filteredItems.length - visibleItems.length));
 
-  const hideCardsOnDesktop = $derived.by(() => {
-    if (typeof window === "undefined" || window.innerWidth < 900) return false;
-    if (isReceive) return !app.state.showReceiveCardsOnDesktop;
-    if (isOrder) return !app.state.showOrderCardsOnDesktop;
-    return false;
-  });
-
-  const hideBottomSearch = $derived.by(() => {
-    if (isSummary) return true;
-    if (typeof window !== "undefined" && window.innerWidth >= 900 && isReceive) return true;
-    return false;
-  });
+  const hideCardsOnDesktop = $derived(!isListOpen);
+  const hideBottomSearch = $derived(isSummary || !isListOpen);
 
   function scrollToTopSmooth() {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -330,6 +327,9 @@
   $effect(() => {
     document.body.classList.toggle("is-summary-mode", isSummary);
     document.body.classList.toggle("is-order-mode", isOrder);
+    void isListOpen;
+    void hideBottomSearch;
+    queueMicrotask(syncViewport);
   });
 </script>
 
@@ -397,7 +397,7 @@
           type="button"
           class="bottom-group-btn"
           class:is-filtered={app.state.itemGroupFilter && app.state.itemGroupFilter !== "ALL"}
-          onclick={(e) => onOpenPicker("item_group", "", e.currentTarget)}
+          onclick={(e) => openPickerSheet("item_group", "", e.currentTarget)}
         >
           <span class="bottom-group-label">{app.state.itemGroupFilter && app.state.itemGroupFilter !== "ALL" ? app.state.itemGroupFilter : "Tất cả nhóm hàng"}</span>
           <span class="card-vendor-caret">▾</span>

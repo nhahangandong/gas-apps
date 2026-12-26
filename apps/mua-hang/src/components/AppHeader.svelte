@@ -157,7 +157,7 @@
               title="Chọn NCC mặc định (Alt+V)"
               onclick={(e) => onOpenPicker("header_vendor", "", e.currentTarget)}
             >
-              <span>{headerVendor ? buildVendorShortTitle(headerVendor) : "Tất cả / Chọn từng dòng"}</span>
+              <span class="bottom-group-label">{headerVendor ? buildVendorShortTitle(headerVendor) : "Tất cả / Chọn từng dòng"}</span>
               <span class="card-vendor-caret">▾</span>
             </button>
           </div>

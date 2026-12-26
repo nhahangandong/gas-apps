@@ -1,5 +1,5 @@
 <script>
-  import { formatQty, getItemUnits, getDefaultUnitIndex, roundQty } from "../lib/store.svelte.js";
+  import { formatQty, getItemUnits } from "../lib/store.svelte.js";
 
   let { app, onOpenPicker, onCommitOrderItem } = $props();
 
@@ -62,12 +62,13 @@
     <div class="composer-field composer-item-field">
       <span class="voucher-label">Chọn mặt hàng</span>
       <button
+        id="orderComposerItemPickerBtn"
         type="button"
         class="control-input composer-picker-btn"
         class:has-vendor={Boolean(selectedItem)}
         onclick={(e) => onOpenPicker("order_item", "", e.currentTarget)}
       >
-        <span>{selectedItem ? `${selectedItem.code} - ${selectedItem.name}` : "-- Tìm & chọn mặt hàng cần báo --"}</span>
+        <span class="bottom-group-label">{selectedItem ? `${selectedItem.code} - ${selectedItem.name}` : "-- Tìm & chọn mặt hàng cần báo --"}</span>
         <span class="card-vendor-caret">▾</span>
       </button>
     </div>
@@ -80,6 +81,7 @@
         type="number"
         step="any"
         min="0"
+        inputmode="decimal"
         class="control-input order-composer-flow-input"
         placeholder="0"
         value={app.state.orderComposer.qty}
@@ -135,7 +137,7 @@
     </div>
     <div class="voucher-lines-container">
       {#if app.pendingEntries.length === 0}
-        <div class="voucher-lines-empty">Chưa có dòng báo hàng nào. Chọn mặt hàng ở trên hoặc nhập trực tiếp trên danh sách bên dưới.</div>
+        <div class="voucher-lines-empty">Chưa có dòng báo hàng nào. Chọn mặt hàng ở trên hoặc bấm Hiện danh sách mặt hàng.</div>
       {:else}
         {#each app.pendingEntries as entry (entry.code + "::" + entry.mode)}
           <div class="voucher-line-row">

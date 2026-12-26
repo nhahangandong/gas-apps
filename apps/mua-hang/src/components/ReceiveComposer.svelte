@@ -66,7 +66,16 @@
   }
 
   function handleKeydown(e) {
-    if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.ctrlKey || e.metaKey) return;
+
+    if (e.altKey && (e.key === "Enter" || String(e.key || "").toLowerCase() === "a")) {
+      e.preventDefault();
+      e.stopPropagation();
+      onCommitComposerItem({ reopenItemPicker: false });
+      return;
+    }
+
+    if (e.altKey || e.key !== "Enter") return;
     const t = e.target;
     if (!t?.classList?.contains("composer-flow-input")) return;
     e.preventDefault();
@@ -92,7 +101,7 @@
       <span class="composer-badge">Thêm dòng vào phiếu</span>
       <span class="composer-voucher-tag">{app.activeVoucherCode ? `Phiếu: ${app.activeVoucherCode}` : ""}</span>
       <span class="composer-kbd-tip">
-        <kbd>Alt+N</kbd> Chọn món • <kbd>Enter</kbd> Ô tiếp / Thêm dòng • <kbd>Ctrl+Enter</kbd> Gửi phiếu
+        <kbd>Alt+N</kbd> Chọn món • <kbd>Enter</kbd> Ô tiếp • <kbd>Alt+Enter</kbd> Thêm dòng • <kbd>Ctrl+Enter</kbd> Gửi phiếu
       </span>
     </div>
     <div class="composer-top-actions">
@@ -101,10 +110,10 @@
         class="mini-btn composer-toggle-cards-btn"
         onclick={() => (app.state.showReceiveCardsOnDesktop = !app.state.showReceiveCardsOnDesktop)}
       >
-        {app.state.showReceiveCardsOnDesktop ? "Ẩn danh sách gợi ý" : "Hiện danh sách gợi ý"}
+        {app.state.showReceiveCardsOnDesktop ? "Ẩn gợi ý" : "Hiện gợi ý"}
       </button>
       <button type="button" class="mini-btn composer-add-btn" onclick={onAddQuickExpenseRow}>
-        + Thêm dòng trống / Chi phí
+        + Chi phí
       </button>
     </div>
   </div>
@@ -113,19 +122,20 @@
     <div class="composer-field composer-item-field">
       <span class="voucher-label">Chọn mặt hàng</span>
       <button
+        id="composerItemPickerBtn"
         type="button"
         class="control-input composer-picker-btn"
         class:has-vendor={Boolean(selectedItem)}
         onclick={(e) => onOpenPicker("composer_item", "", e.currentTarget)}
       >
-        <span>{selectedItem ? `${selectedItem.code} - ${selectedItem.name}` : "-- Tìm & chọn mặt hàng để thêm --"}</span>
+        <span class="bottom-group-label">{selectedItem ? `${selectedItem.code} - ${selectedItem.name}` : "-- Tìm & chọn mặt hàng để thêm --"}</span>
         <span class="card-vendor-caret">▾</span>
       </button>
     </div>
 
     <div class="composer-field">
       <label for="composerQtyInput" class="voucher-label">Số lượng</label>
-      <input bind:this={qtyEl} id="composerQtyInput" type="number" step="any" min="0" class="control-input composer-flow-input" placeholder="0" value={comp.qty} oninput={onQtyInput} />
+      <input bind:this={qtyEl} id="composerQtyInput" type="number" step="any" min="0" inputmode="decimal" class="control-input composer-flow-input" placeholder="0" value={comp.qty} oninput={onQtyInput} />
     </div>
 
     <div class="composer-field">
@@ -150,7 +160,7 @@
 
     <div class="composer-field">
       <label for="composerPriceInput" class="voucher-label">Đơn giá</label>
-      <input bind:this={priceEl} id="composerPriceInput" type="number" step="any" min="0" class="control-input composer-flow-input" placeholder="0" value={effectivePrice} oninput={onPriceInput} />
+      <input bind:this={priceEl} id="composerPriceInput" type="number" step="any" min="0" inputmode="decimal" class="control-input composer-flow-input" placeholder="0" value={effectivePrice} oninput={onPriceInput} />
     </div>
 
     <div class="composer-field">
@@ -161,6 +171,7 @@
         type="number"
         step="any"
         min="0"
+        inputmode="decimal"
         class="control-input composer-flow-input"
         class:is-manual-total={hasManualTotal}
         placeholder="Tự tính"
@@ -177,14 +188,14 @@
         class:has-cost={Boolean(resolvedCost.code)}
         onclick={(e) => onOpenPicker("composer_cost", comp.itemCode || "", e.currentTarget)}
       >
-        <span>{resolvedCost.name || "Mặc định"}</span>
+        <span class="bottom-group-label">{resolvedCost.name || "Mặc định"}</span>
         <span class="card-vendor-caret">▾</span>
       </button>
     </div>
 
     <div class="composer-field composer-note-field">
       <label for="composerNoteInput" class="voucher-label">Ghi chú / Diễn giải</label>
-      <input bind:this={noteEl} id="composerNoteInput" type="text" class="control-input composer-flow-input" placeholder="Ghi chú dòng hàng (Enter để thêm nhanh)..." value={comp.note} oninput={(e) => (comp.note = e.currentTarget.value)} />
+      <input bind:this={noteEl} id="composerNoteInput" type="text" class="control-input composer-flow-input" placeholder="Ghi chú dòng hàng (Enter để thêm nhanh, Alt+Enter thêm vào phiếu)..." value={comp.note} oninput={(e) => (comp.note = e.currentTarget.value)} />
     </div>
 
     <div class="composer-actions">

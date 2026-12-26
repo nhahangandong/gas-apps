@@ -33,7 +33,7 @@
   </div>
   <div class="stat-card stat-card-wide">
     <div class="stat-label">Tổng giá trị nhận trong ngày</div>
-    <div class="stat-value">{formatMoney(stats.totalReceiveValue)} đ</div>
+    <div class="stat-value">{formatMoney(stats.totalReceiveValue)}</div>
   </div>
 
   <div class="history-list">
@@ -72,8 +72,8 @@
           </div>
           {#if recVal > 0 || lastPrice > 0}
             <div class="summary-value-line">
-              <span>{lastPrice > 0 ? `Đơn giá gần nhất: ${formatMoney(lastPrice)} đ` : ""}</span>
-              <strong>{recVal > 0 ? `GT nhận: ${formatMoney(recVal)} đ` : ""}</strong>
+              <span>{lastPrice > 0 ? `Đơn giá gần nhất: ${formatMoney(lastPrice)}` : ""}</span>
+              <strong>{recVal > 0 ? `GT nhận: ${formatMoney(recVal)}` : ""}</strong>
             </div>
           {/if}
         </div>
